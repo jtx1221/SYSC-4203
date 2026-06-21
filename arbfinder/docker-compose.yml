@@ -1,0 +1,13 @@
+services:
+  arbfinder:
+    build: .
+    container_name: arbfinder
+    env_file: .env
+    ports:
+      - "8090:8090"
+    volumes:
+      - ./data:/app/data
+      - ./config.yaml:/app/config.yaml:ro
+    environment:
+      - DATABASE_URL=sqlite:////app/data/arbfinder.db
+    restart: unless-stopped

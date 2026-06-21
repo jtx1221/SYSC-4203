@@ -1,0 +1,41 @@
+# Scanner configuration. Tune thresholds and which markets to watch.
+
+provider: theoddsapi        # theoddsapi | sample (sample = offline demo data)
+
+# The Odds API sport keys. Use "upcoming" for the next events across sports,
+# or list specific keys. https://the-odds-api.com/sports-odds-data/sports-apis.html
+sports:
+  - soccer_epl
+  - basketball_nba
+  - icehockey_nhl
+  - americanfootball_nfl
+
+# us/uk/eu surface the books available to Canadians (incl. Ontario regulated).
+regions: [us, uk, eu]
+
+# h2h (moneyline) is the cleanest for dutching. spreads/totals also supported.
+markets: [h2h]
+
+scan_interval_min: 5        # how often to pull odds + rescan
+
+# --- arbitrage ---
+min_arb_pct: 0.005          # ignore arbs below 0.5% margin
+alert_arb_pct: 0.01         # push an alert at/above 1.0% margin
+
+# --- +EV (uses a sharp book's no-vig price as "true" odds) ---
+sharp_book: Pinnacle
+min_ev_pct: 0.02            # flag +EV >= 2%
+alert_ev_pct: 0.03
+
+# --- staking ---
+default_total_stake: 1000   # CAD per arb when suggesting a stake split
+max_stake_per_bet: 500      # cap any single leg (stay under book limits)
+
+# Books you actually hold funded accounts at. Opportunities are still shown for
+# all books, but ones fully covered by your books are highlighted as actionable.
+my_books:
+  - bet365
+  - FanDuel
+  - DraftKings
+  - Bet99
+  - PointsBet
