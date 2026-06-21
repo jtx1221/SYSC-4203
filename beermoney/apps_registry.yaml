@@ -1,0 +1,74 @@
+# Catalog of supported passive-income apps.
+# canada_supported  — confirmed to operate in Canada (residential IPs).
+# has_api           — does the tool have a working earnings collector?
+# payout_threshold  — minimum balance (USD) before withdrawal is allowed.
+# credentials       — fields the user must supply when adding an account.
+# notes             — ToS / earnings caveats worth surfacing in the UI.
+
+apps:
+  - key: honeygain
+    name: Honeygain
+    canada_supported: true
+    has_api: true
+    docker_image: honeygain/honeygain
+    payout_threshold: 20.0          # $20 -> JumpToken/PayPal
+    credentials: [email, password]
+    notes: >
+      Pays per shared GB + "Content Delivery". Detects multiple devices behind
+      one IP and caps earnings. Email+password used to mint a short-lived API
+      token for balance reads.
+
+  - key: earnapp
+    name: EarnApp (Bright Data)
+    canada_supported: true
+    has_api: true
+    docker_image: fazalfarhan01/earnapp:lite
+    payout_threshold: 2.5           # low threshold, but bans shared/VPS IPs aggressively
+    credentials: [oauth_refresh_token]
+    notes: >
+      Highest ban risk of the set on datacenter/VPS IPs — it is explicitly meant
+      for residential connections. Balance read via the dashboard API using your
+      oauth-refresh-token cookie.
+
+  - key: pawns
+    name: Pawns.app (IPRoyal)
+    canada_supported: true
+    has_api: false
+    docker_image: iproyal/pawns-cli:latest
+    payout_threshold: 5.0
+    credentials: [email, password]
+    notes: >
+      Bandwidth + paid surveys (surveys are manual). CLI runs headless with
+      -email/-password. No public balance API yet -> tool tracks container
+      health and reminds you to check the dashboard.
+
+  - key: repocket
+    name: Repocket
+    canada_supported: true
+    has_api: false
+    docker_image: repocket/repocket:latest
+    payout_threshold: 20.0
+    credentials: [email, api_key]
+    notes: >
+      Pays per IP. Configured via RP_EMAIL / RP_API_KEY env in the container.
+
+  - key: peer2profit
+    name: Peer2Profit
+    canada_supported: true
+    has_api: false
+    docker_image: peer2profit/peer2profit_linux:latest
+    payout_threshold: 2.0
+    credentials: [email]
+    notes: >
+      Lowest payout threshold; pays in PayPal/crypto. Email-only container config.
+
+  - key: traffmonetizer
+    name: Traffmonetizer
+    canada_supported: true
+    has_api: false
+    docker_image: traffmonetizer/cli_v2:latest
+    payout_threshold: 10.0
+    credentials: [token]
+    notes: >
+      Uses a single account "token" (from dashboard) passed as `start accept --token`.
+      Generally tolerant of multiple devices.
