@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>beermoney · passive income</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header>
+    <h1>🍺 beermoney</h1>
+    <div class="header-right">
+      <span id="total" class="total">$0.00</span>
+      <button id="poll-now">Poll now</button>
+    </div>
+  </header>
+
+  <section id="alerts-section">
+    <h2>Action needed</h2>
+    <div id="alerts" class="alerts"><p class="muted">No open alerts.</p></div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <h2>Earnings trend (30d)</h2>
+      <canvas id="trend" height="140"></canvas>
+    </div>
+    <div class="card">
+      <h2>Per-app balances</h2>
+      <table id="summary"><thead><tr><th>App</th><th>Label</th><th>Status</th><th class="r">Balance</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Accounts</h2>
+      <button id="add-account">+ Add account</button>
+    </div>
+    <table id="accounts">
+      <thead><tr><th>App</th><th>Label</th><th>Container</th><th>Container status</th><th>Last poll</th><th>Enabled</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <!-- Add-account modal -->
+  <div id="modal" class="modal hidden">
+    <div class="modal-body">
+      <h3>Add account</h3>
+      <label>App
+        <select id="m-app"></select>
+      </label>
+      <p id="m-notes" class="muted small"></p>
+      <label>Label (optional)<input id="m-label" placeholder="e.g. vps-1" /></label>
+      <label>Container name (optional)<input id="m-container" placeholder="e.g. bm_honeygain" /></label>
+      <div id="m-creds"></div>
+      <div class="modal-actions">
+        <button id="m-cancel" class="secondary">Cancel</button>
+        <button id="m-save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

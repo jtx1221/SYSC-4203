@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>arbfinder · sports arbitrage</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header>
+    <h1>📊 arbfinder <span class="muted small" id="provider"></span></h1>
+    <div class="header-right">
+      <div class="stat"><span class="lbl">Bankroll</span><span id="bankroll" class="val">$0</span></div>
+      <div class="stat"><span class="lbl">Exposure</span><span id="exposure" class="val">$0</span></div>
+      <div class="stat"><span class="lbl">Realized P&amp;L</span><span id="pnl" class="val">$0</span></div>
+      <button id="scan-now">Scan now</button>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Live opportunities</h2>
+      <label class="inline muted small"><input type="checkbox" id="actionable-only" /> only books I hold</label>
+    </div>
+    <table id="opps">
+      <thead><tr>
+        <th>Type</th><th>Event</th><th>Sport</th><th>Margin</th>
+        <th>Plan (stake → book @ odds)</th><th class="r">Profit</th><th></th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+    <p id="opps-empty" class="muted small">No open opportunities. The scanner pings Discord/Telegram when an actionable one appears.</p>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <div class="card-head"><h2>My books</h2><button id="add-book" class="mini">+ Add book</button></div>
+      <table id="books">
+        <thead><tr><th>Book</th><th class="r">Balance</th><th>Limited</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>Placed bets</h2>
+      <table id="bets">
+        <thead><tr><th>Event</th><th>Pick</th><th>Book</th><th class="r">Stake</th><th>Status</th><th class="r">P&amp;L</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p id="bets-empty" class="muted small">No bets logged yet.</p>
+    </div>
+  </section>
+
+  <!-- add-book modal -->
+  <div id="book-modal" class="modal hidden">
+    <div class="modal-body">
+      <h3>Add book</h3>
+      <label>Book key (must match odds feed, e.g. bet365)<input id="bk-key" /></label>
+      <label>Balance (CAD)<input id="bk-balance" type="number" value="0" /></label>
+      <label>Commission (exchanges only, e.g. 0.02)<input id="bk-commission" type="number" value="0" /></label>
+      <div class="modal-actions">
+        <button id="bk-cancel" class="secondary">Cancel</button>
+        <button id="bk-save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

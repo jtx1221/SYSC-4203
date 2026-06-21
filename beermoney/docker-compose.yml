@@ -1,0 +1,18 @@
+# The control plane. Mounts the Docker socket so it can orchestrate the
+# earner containers from docker-compose.apps.yml.
+#
+#   docker compose up -d
+#
+services:
+  beermoney:
+    build: .
+    container_name: beermoney_backend
+    env_file: .env
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/app/data                       # SQLite persistence
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - DATABASE_URL=sqlite:////app/data/beermoney.db
+    restart: unless-stopped

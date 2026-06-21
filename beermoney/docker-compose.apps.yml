@@ -1,0 +1,62 @@
+# The earner containers. Fill in your tokens, then:
+#   docker compose -f docker-compose.apps.yml up -d
+#
+# Every service carries `labels: [beermoney]` so the backend orchestrator can
+# discover and control exactly these containers and nothing else.
+#
+# --- Per-app proxy (the real earnings lever) ---
+# To run an app on its own IP instead of the host IP, wrap its image with a
+# socks/http proxy sidecar or set HTTP_PROXY/HTTPS_PROXY on the service. Use
+# RESIDENTIAL proxies only; datacenter IPs get banned within hours.
+
+services:
+  honeygain:
+    image: honeygain/honeygain
+    container_name: bm_honeygain
+    command: -tou-accept -email ${HG_EMAIL} -pass ${HG_PASSWORD} -device ${DEVICE_NAME:-bm-vps}
+    restart: unless-stopped
+    labels: [beermoney]
+
+  earnapp:
+    image: fazalfarhan01/earnapp:lite
+    container_name: bm_earnapp
+    environment:
+      - EARNAPP_UUID=${EARNAPP_UUID}   # any random sdk-... uuid; register it in the dashboard
+    volumes:
+      - earnapp-data:/etc/earnapp
+    restart: unless-stopped
+    labels: [beermoney]
+
+  pawns:
+    image: iproyal/pawns-cli:latest
+    container_name: bm_pawns
+    command: -accept-tos -email=${PAWNS_EMAIL} -password=${PAWNS_PASSWORD} -device-name=${DEVICE_NAME:-bm-vps}
+    restart: unless-stopped
+    labels: [beermoney]
+
+  repocket:
+    image: repocket/repocket:latest
+    container_name: bm_repocket
+    environment:
+      - RP_EMAIL=${RP_EMAIL}
+      - RP_API_KEY=${RP_API_KEY}
+    restart: unless-stopped
+    labels: [beermoney]
+
+  peer2profit:
+    image: peer2profit/peer2profit_linux:latest
+    container_name: bm_peer2profit
+    environment:
+      - email=${P2P_EMAIL}
+    restart: unless-stopped
+    labels: [beermoney]
+
+  traffmonetizer:
+    image: traffmonetizer/cli_v2:latest
+    container_name: bm_traffmonetizer
+    command: start accept --token ${TM_TOKEN}
+    restart: unless-stopped
+    labels: [beermoney]
+
+volumes:
+  earnapp-data:
