@@ -6,7 +6,7 @@
 //   PORT=3000                 port to listen on
 //   HOST=127.0.0.1            interface (keep local unless you know why)
 //   REFRESH_MINUTES=60        automatic refresh interval (0 = manual only)
-//   SOURCES=kijiji,craigslist,rentalsca
+//   SOURCES=kijiji,craigslist,rentalsca,zumper,padmapper,rentfaster,landlords
 //   KIJIJI_CATEGORIES=long_term            (add ",rooms" for room rentals)
 //   CRAIGSLIST_CATEGORIES=apartments       (add ",rooms" for room rentals)
 //   KIJIJI_MAX_PAGES=25       40 listings per page
@@ -17,7 +17,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { Aggregator } = require('./lib/aggregator');
+const { Aggregator, ALL_AUTO } = require('./lib/aggregator');
 const { bookmarkletHref } = require('./lib/sources/imported');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -27,7 +27,7 @@ const list = (v, d) => (v ? v.split(',').map((s) => s.trim()).filter(Boolean) : 
 
 const agg = new Aggregator({
   dataDir: process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, 'data'),
-  sources: list(process.env.SOURCES, ['kijiji', 'craigslist', 'rentalsca']),
+  sources: list(process.env.SOURCES, ALL_AUTO),
   kijijiCategories: list(process.env.KIJIJI_CATEGORIES, ['long_term']),
   craigslistCategories: list(process.env.CRAIGSLIST_CATEGORIES, ['apartments']),
   kijijiMaxPages: Number(process.env.KIJIJI_MAX_PAGES) || 25,

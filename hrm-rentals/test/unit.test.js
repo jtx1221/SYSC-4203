@@ -12,6 +12,9 @@ const { parseSearchPage } = require('../lib/sources/craigslist');
 const { parseRentalsPage } = require('../lib/sources/rentalsca');
 const { normalizeImported, BOOKMARKLET_SOURCE, bookmarkletHref } = require('../lib/sources/imported');
 const { Aggregator } = require('../lib/aggregator');
+const { parseZumperPage, parsePadMapperPage } = require('../lib/sources/zumper');
+const { parseRentFasterPage } = require('../lib/sources/rentfaster');
+const { loadLandlords } = require('../lib/sources/landlords');
 const F = require('./fixtures');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'hrm-'));
@@ -222,4 +225,52 @@ test('aggregator: merge, HRM flagging, cross-site duplicates, stale removal, fai
   assert.equal(imp2[0].locPrecision, 'approx');
   assert.equal(agg.remove('kijiji:1700000001'), false, 'scraped listings cannot be deleted');
   assert.equal(agg.remove('facebook:42'), true);
+});
+
+test('Zumper / PadMapper parsing', () => {
+  const ls = parseZumperPage(F.zumperPage());
+  assert.equal(ls.length, 2, 'listing without a price is ignored');
+  const a = ls.find((l) => l.id === '9001');
+  assert.equal(a.source, 'zumper');
+  assert.equal(a.price, 1795);
+  assert.equal(a.priceIsFrom, true);
+  assert.match(a.title, /Harbour View Towers \(from \$1,795\)/);
+  assert.equal(a.beds, 1);
+  assert.equal(a.url, 'https://www.zumper.com/apartment-buildings/p9001/harbour-view-dartmouth-ns');
+  const b = ls.find((l) => l.id === '9002');
+  assert.equal(b.beds, 0);
+  assert.equal(b.priceIsFrom, false);
+  assert.equal(parsePadMapperPage(F.zumperPage())[0].url.startsWith('https://www.padmapper.com/'), true);
+});
+
+test('RentFaster parsing (JSON response)', () => {
+  const ls = parseRentFasterPage(F.rentFasterJson());
+  assert.equal(ls.length, 2);
+  const a = ls.find((l) => l.id === '600100');
+  assert.equal(a.price, 1950);
+  assert.equal(a.beds, 3);
+  assert.equal(a.baths, 1.5);
+  assert.equal(a.sqft, 1100);
+  assert.equal(a.lat, 44.626);
+  assert.equal(a.url, 'https://www.rentfaster.ca/ns/halifax/rentals/main-floor/3-bedrooms/pet-friendly/600100');
+  assert.equal(a.image, 'https://cdn.rentfaster.ca/t/600100.jpg');
+  assert.equal(a.locPrecision, 'exact');
+  assert.equal(ls.find((l) => l.id === '600101').beds, 0);
+});
+
+test('landlords.json is valid', () => {
+  const list = loadLandlords();
+  assert.ok(list.length >= 1);
+  for (const l of list) for (const u of l.urls) assert.doesNotThrow(() => new URL(u));
+});
+
+test('Facebook group posts', () => {
+  const g = normalizeImported({ source: 'fbgroups', url: 'https://www.facebook.com/groups/halifaxrentals/posts/987654321/?comment_id=1', title: 'Sunny 2 bedroom available Jan 1', description: 'Sunny 2 bedroom available Jan 1 in the North End. $1,850/month, $925 damage deposit.' });
+  assert.equal(g.source, 'fbgroups');
+  assert.equal(g.id, '987654321');
+  assert.equal(g.url, 'https://www.facebook.com/groups/halifaxrentals/posts/987654321/');
+  assert.equal(g.price, 1850, 'first $ amount is the rent, deposit ignored');
+  assert.equal(g.beds, 2);
+  const cheap = normalizeImported({ source: 'fbgroups', url: 'https://www.facebook.com/groups/x/posts/5/', title: 'Room', description: 'Room, $50 key deposit' });
+  assert.equal(cheap.price, null, 'implausible rent is dropped rather than shown');
 });

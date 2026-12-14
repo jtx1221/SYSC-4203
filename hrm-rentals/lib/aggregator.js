@@ -5,15 +5,24 @@ const { Geo, haversineKm, validCoord } = require('./geo');
 const { fetchKijiji } = require('./sources/kijiji');
 const { fetchCraigslist } = require('./sources/craigslist');
 const { fetchRentalsCa } = require('./sources/rentalsca');
+const { fetchZumper, fetchPadMapper } = require('./sources/zumper');
+const { fetchRentFaster } = require('./sources/rentfaster');
+const { fetchLandlords } = require('./sources/landlords');
 const { normalizeImported } = require('./sources/imported');
 
 const SOURCE_INFO = {
   kijiji: { label: 'Kijiji', auto: true },
   craigslist: { label: 'Craigslist', auto: true },
   rentalsca: { label: 'Rentals.ca', auto: true },
+  zumper: { label: 'Zumper', auto: true },
+  padmapper: { label: 'PadMapper', auto: true },
+  rentfaster: { label: 'RentFaster', auto: true },
+  landlords: { label: 'Landlord sites', auto: true },
   facebook: { label: 'FB Marketplace', auto: false },
+  fbgroups: { label: 'FB Groups', auto: false },
   manual: { label: 'Added by you', auto: false },
 };
+const ALL_AUTO = Object.keys(SOURCE_INFO).filter((k) => SOURCE_INFO[k].auto);
 
 const DAY = 24 * 3600 * 1000;
 
@@ -24,7 +33,7 @@ class Aggregator {
     this.file = path.join(this.dataDir, 'listings.json');
     this.log = opts.log || ((m) => console.log(`${new Date().toISOString()} ${m}`));
     this.opts = {
-      sources: opts.sources || ['kijiji', 'craigslist', 'rentalsca'],
+      sources: opts.sources || ALL_AUTO,
       kijijiCategories: opts.kijijiCategories || ['long_term'],
       craigslistCategories: opts.craigslistCategories || ['apartments'],
       kijijiMaxPages: opts.kijijiMaxPages || 8,
@@ -37,6 +46,10 @@ class Aggregator {
       kijiji: () => fetchKijiji({ categories: this.opts.kijijiCategories, maxPages: this.opts.kijijiMaxPages, delayMs: this.opts.delayMs, log: this.log }),
       craigslist: () => fetchCraigslist({ categories: this.opts.craigslistCategories, delayMs: this.opts.delayMs, log: this.log }),
       rentalsca: () => fetchRentalsCa({ delayMs: this.opts.delayMs, log: this.log }),
+      zumper: () => fetchZumper({ delayMs: this.opts.delayMs, log: this.log }),
+      padmapper: () => fetchPadMapper({ delayMs: this.opts.delayMs, log: this.log }),
+      rentfaster: () => fetchRentFaster({ delayMs: this.opts.delayMs, log: this.log }),
+      landlords: () => fetchLandlords({ delayMs: this.opts.delayMs, log: this.log }),
     };
     this.geo = opts.geo || new Geo({ dataDir: this.dataDir, userAgent: opts.userAgent || 'hrm-rentals-personal-aggregator/1.0', email: opts.email, log: this.log, offline: opts.offline });
     this.state = { listings: {}, sources: {}, lastRefresh: null };
@@ -83,7 +96,7 @@ class Aggregator {
       // Facebook often gives only "Halifax, NS"; a neighbourhood named in the
       // title ("Bachelor in Clayton Park") is more precise than that.
       const generic = !q || /^\s*(halifax|dartmouth|hrm|halifax regional municipality)\s*(,\s*(ns|nova scotia))?\s*$/i.test(q);
-      const fromTitle = generic ? this.geo.communityFromText(l.title) : null;
+      const fromTitle = generic ? this.geo.communityFromText(`${l.title} ${l.description || ''}`) : null;
       if (fromTitle && !['Halifax', 'Dartmouth'].includes(fromTitle.name)) {
         Object.assign(l, { lat: fromTitle.lat, lng: fromTitle.lng, locPrecision: 'approx', geocoded: true, geocodeTried: true });
         continue;
@@ -183,8 +196,10 @@ class Aggregator {
     }
     await this.geocodeMissing(accepted, 300);
     accepted.forEach((l) => this.locate(l));
-    if (accepted.some((l) => l.source === 'facebook')) {
-      this.state.sources.facebook = { ok: true, count: Object.values(this.state.listings).filter((l) => l.source === 'facebook').length, error: null, lastRun: now, lastSuccess: now };
+    for (const src of ['facebook', 'fbgroups']) {
+      if (accepted.some((l) => l.source === src)) {
+        this.state.sources[src] = { ok: true, count: Object.values(this.state.listings).filter((l) => l.source === src).length, error: null, lastRun: now, lastSuccess: now };
+      }
     }
     this.save();
     return accepted;
@@ -239,4 +254,4 @@ class Aggregator {
   }
 }
 
-module.exports = { Aggregator, SOURCE_INFO };
+module.exports = { Aggregator, SOURCE_INFO, ALL_AUTO };

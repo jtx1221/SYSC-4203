@@ -23,12 +23,20 @@ hammer any site. After that it refreshes every hour while it's running.
 |---|---|---|
 | **Kijiji** | Automatic | "Long Term Rentals" in Kijiji's Halifax region (up to 25 pages ≈ 1,000 newest ads). Add `KIJIJI_CATEGORIES=long_term,rooms` for room rentals. |
 | **Craigslist** (halifax.craigslist.org) | Automatic | Apartments/housing for rent. Add `CRAIGSLIST_CATEGORIES=apartments,rooms` for rooms. |
-| **Rentals.ca** | Automatic, best effort | Canada's equivalent of rentals.com. Rentals.ca has no public API, so the app reads the listing data embedded in its city pages. If they change their site, the **Sources** panel shows an error. |
-| **Facebook Marketplace** | **Bookmarklet, one click in your own browser** | Facebook requires login and blocks automated access, so the server never contacts Facebook. Instead, **Import / Add → Facebook Marketplace** gives you a bookmark: open Marketplace → Property Rentals, scroll, click the bookmark, and paste into the app. |
-| **Anything else** | **Import / Add → Add one manually** | For a link a friend sent, a lawn sign, PadMapper, etc. |
+| **Rentals.ca** | Automatic, best effort | Canada's equivalent of rentals.com. Most big HRM landlords and property managers list here. |
+| **Zumper** | Automatic, best effort | Halifax, Dartmouth and Bedford pages. |
+| **PadMapper** | Automatic, best effort | Same company as Zumper, with overlapping listings; duplicates are flagged. |
+| **RentFaster** | Automatic, best effort | Halifax, Dartmouth and Bedford. |
+| **Landlord websites** | Automatic, best effort | Listed in [`landlords.json`](landlords.json). It starts with Killam (largest HRM landlord); add any property manager's "available units" page there. |
+| **Facebook Marketplace** | **Bookmarklet, one click in your own browser** | Facebook has **no public API** for Marketplace, requires login, and blocks automated access, so the server never contacts Facebook. **Import / Add → Facebook** gives you a bookmark: open Marketplace → Property Rentals, scroll, click the bookmark, and paste into the app. |
+| **Facebook Groups** | **Same bookmarklet** | Open a Halifax rentals group, scroll, click the bookmark. It keeps rental posts with a price or rental wording, skips "looking for a place" posts, and doesn't copy anyone's name. |
+| **Anything else** | **Import / Add → Add one manually** | For a link from a friend, a lawn sign, etc. |
 
-The **Search sites** menu has direct links to the Halifax rental searches on each
-site, plus PadMapper, Zumper and RentFaster.
+"Best effort" means the site publishes no API or documentation. The app reads the
+map data the site embeds in its own pages, which is how the site draws its own map.
+If a site changes that, the **Sources** panel shows an error for that site only.
+
+The **Search sites** menu has direct links to each site's Halifax rental search.
 
 ## Features
 
@@ -44,7 +52,7 @@ site, plus PadMapper, Zumper and RentFaster.
 
 ## Being straight about limitations
 
-- **Scraping can break.** Kijiji, Craigslist and Rentals.ca can change their pages or block automated requests at any time. When that happens the app doesn't quietly show you less. The **Sources** button turns orange or red and says which site failed and why. The other sources keep working.
+- **Scraping can break.** Any of the automatic sites can change their pages or block automated requests at any time. When that happens the app doesn't quietly show you less. The **Sources** button turns orange or red and says which site failed and why. The other sources keep working.
 - **These sites' terms discourage automated access.** This tool is meant for personal use at low volume: about one pass an hour, with several seconds between page loads. Don't crank up the refresh rate or run it as a public website.
 - **Locations:** Kijiji gives coordinates (exact when the poster entered a street address, otherwise the area). Craigslist uses the poster's map pin. Facebook only says the town, so FB listings are placed at the neighbourhood named in the title, or else at the town centre, and marked approximate. Addresses without coordinates are looked up with OpenStreetMap's free geocoder (at most 1 request per second, cached).
 - **Always confirm details on the original listing** (click "Open on …"). And watch for rental scams: never send a deposit for a place you haven't seen in person.
@@ -55,7 +63,7 @@ site, plus PadMapper, Zumper and RentFaster.
 ```bash
 PORT=3000                       # web port
 REFRESH_MINUTES=60              # 0 = only when you press Refresh
-SOURCES=kijiji,craigslist,rentalsca
+SOURCES=kijiji,craigslist,rentalsca,zumper,padmapper,rentfaster,landlords
 KIJIJI_CATEGORIES=long_term     # long_term, rooms
 CRAIGSLIST_CATEGORIES=apartments  # apartments, rooms
 KIJIJI_MAX_PAGES=25
@@ -86,6 +94,10 @@ lib/geo.js                HRM boundary, communities, geocoding
 lib/sources/kijiji.js     Kijiji
 lib/sources/craigslist.js Craigslist
 lib/sources/rentalsca.js  Rentals.ca
+lib/sources/zumper.js     Zumper + PadMapper
+lib/sources/rentfaster.js RentFaster
+lib/sources/landlords.js  landlord websites (configured in landlords.json)
+lib/sources/generic.js    shared "find listings in embedded map data" engine
 lib/sources/imported.js   Facebook bookmarklet + manual entries
 public/                   the web page (Leaflet map, bundled in public/vendor)
 ```

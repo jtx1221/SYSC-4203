@@ -24,6 +24,7 @@
         <button id="btn-links" class="btn ghost" aria-haspopup="true" aria-expanded="false">Search sites ▾</button>
         <div id="links-menu" class="menu" hidden>
           <a target="_blank" rel="noopener noreferrer" href="https://www.facebook.com/marketplace/halifax/propertyrentals">Facebook Marketplace: Halifax rentals</a>
+          <a target="_blank" rel="noopener noreferrer" href="https://www.facebook.com/search/groups/?q=halifax%20rentals">Facebook Groups: find Halifax rental groups</a>
           <a target="_blank" rel="noopener noreferrer" href="https://www.kijiji.ca/b-search.html?categoryId=37&amp;locationId=80010">Kijiji: Halifax long-term rentals</a>
           <a target="_blank" rel="noopener noreferrer" href="https://halifax.craigslist.org/search/apa">Craigslist: Halifax apartments</a>
           <a target="_blank" rel="noopener noreferrer" href="https://rentals.ca/halifax">Rentals.ca: Halifax</a>
@@ -134,15 +135,15 @@
       <button class="tab" data-tab="manual" role="tab">Add one manually</button>
     </div>
     <section class="tabpane" id="tab-fb">
-      <p>Facebook needs you to be logged in and doesn't allow automated scraping, so this app never contacts Facebook itself. You capture listings in <em>your own</em> browser in two clicks:</p>
+      <p>Facebook has no public API for Marketplace or Groups and requires login, so this app never contacts Facebook itself. You capture listings in <em>your own</em> browser in a couple of clicks. This works on <strong>Marketplace</strong> and on <strong>rental groups</strong>:</p>
       <ol>
         <li>Drag this button to your bookmarks bar: <a id="bookmarklet" class="bookmarklet" href="#">📋 Copy FB rentals</a></li>
-        <li>Open <a target="_blank" rel="noopener noreferrer" href="https://www.facebook.com/marketplace/halifax/propertyrentals">Facebook Marketplace → Property Rentals (Halifax)</a>, set your filters, and scroll down to load more listings.</li>
-        <li>Click the <strong>📋 Copy FB rentals</strong> bookmark. It copies the listings on screen.</li>
-        <li>Paste below and press Import.</li>
+        <li>Open <a target="_blank" rel="noopener noreferrer" href="https://www.facebook.com/marketplace/halifax/propertyrentals">Marketplace → Property Rentals (Halifax)</a> or a Halifax rentals group (<a target="_blank" rel="noopener noreferrer" href="https://www.facebook.com/search/groups/?q=halifax%20rentals">find groups</a>), and scroll down to load more.</li>
+        <li>Click the <strong>📋 Copy FB rentals</strong> bookmark. It copies the listings on screen (in groups, it skips "looking for a place" posts and doesn't copy anyone's name).</li>
+        <li>Paste below and press Import. Do this once per page or group you've scrolled.</li>
       </ol>
       <textarea id="fb-paste" rows="5" placeholder="Paste here (Ctrl+V / ⌘V)…"></textarea>
-      <p class="hint">Facebook only shows the town or neighbourhood, so FB listings appear on the map with an <em>approximate</em> location (dashed pin).</p>
+      <p class="hint">Facebook only shows the town, so FB listings get an <em>approximate</em> pin (dashed), placed at a neighbourhood named in the post if there is one. Group posts that name no place appear in the list but not on the map.</p>
       <div class="dlg-actions"><span id="fb-result" class="result"></span><button id="btn-fb-import" class="btn primary">Import</button></div>
     </section>
     <section class="tabpane" id="tab-manual" hidden>
@@ -167,7 +168,7 @@
     <h2>Sources</h2>
     <table class="sources"><thead><tr><th>Source</th><th>Status</th><th>Listings</th><th>Last checked</th></tr></thead><tbody id="sources-body"></tbody></table>
     <p class="hint" id="boundary-note"></p>
-    <p class="hint">Automatic sources are checked about once an hour, slowly and politely. If a site blocks requests or changes its layout, it shows here as an error instead of silently showing nothing. Listings that disappear from a site are removed after 2 days.</p>
+    <p class="hint">Landlord websites are listed in <code>landlords.json</code>; add any property manager's “available units” page there. Automatic sources are checked about once an hour, slowly and politely. If a site blocks requests or changes its layout, it shows here as an error instead of silently showing nothing. Listings that disappear from a site are removed after 2 days.</p>
   </dialog>
 
   <script src="vendor/leaflet/leaflet.js"></script>

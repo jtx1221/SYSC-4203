@@ -108,4 +108,27 @@ const FAKE_HRM = {
   coordinates: [[[-64.05, 44.45], [-62.2, 44.45], [-62.2, 45.25], [-63.45, 45.25], [-63.45, 44.95], [-63.75, 44.95], [-64.05, 44.85], [-64.05, 44.45]]],
 };
 
-module.exports = { kijijiPage, craigslistPage, rentalsCaPage, FAKE_HRM };
+function zumperPage() {
+  const state = {
+    listables: {
+      items: [
+        { listing_id: 9001, building_name: 'Harbour View Towers', address: '5 Ochterloney St', city: 'Dartmouth', lat: 44.6668, lng: -63.5701, min_price: 1795, max_price: 2595, min_bedrooms: 1, max_bedrooms: 2, url: '/apartment-buildings/p9001/harbour-view-dartmouth-ns', image_ids: [] },
+        { listing_id: 9002, address: '2 Pinecrest Dr', lat: 44.7701, lng: -63.6812, min_price: 1500, max_price: 1500, min_bedrooms: 0, url: '/apartments-for-rent/9002/pinecrest-lower-sackville-ns' },
+        { listing_id: 9003, address: 'Somewhere', lat: 44.70, lng: -63.60, url: '/x' },
+      ],
+    },
+  };
+  return `<html><head></head><body><script>window.__PRELOADED_STATE__ = ${JSON.stringify(state)};</script></body></html>`;
+}
+
+function rentFasterJson() {
+  return JSON.stringify({
+    total: 2,
+    listings: [
+      { ref_id: 600100, id: 600100, title: 'Main floor of house', type: 'Main Floor', price: '1950', beds: '3', baths: '1.5', sq_feet: '1100', address: '18 Cowie Hill Rd', city: 'Halifax', latitude: '44.6260', longitude: '-63.6130', link: '/ns/halifax/rentals/main-floor/3-bedrooms/pet-friendly/600100', thumb2: 'https://cdn.rentfaster.ca/t/600100.jpg' },
+      { ref_id: 600101, price: '1200', beds: 'bachelor', latitude: '44.6480', longitude: '-63.5780', link: '/ns/halifax/rentals/apartment/bachelor/600101' },
+    ],
+  });
+}
+
+module.exports = { kijijiPage, craigslistPage, rentalsCaPage, zumperPage, rentFasterJson, FAKE_HRM };

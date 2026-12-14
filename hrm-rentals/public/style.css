@@ -14,6 +14,11 @@
   --c-rentalsca: #d9480f;
   --c-facebook: #1864d8;
   --c-manual: #475467;
+  --c-zumper: #c2255c;
+  --c-padmapper: #0c8599;
+  --c-rentfaster: #b08800;
+  --c-landlords: #7c4a1e;
+  --c-fbgroups: #4263eb;
   --radius: 10px;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--ink);
@@ -109,6 +114,8 @@ details[open] { display: flex; flex-direction: column; gap: 8px; }
 .badge.warn { background: #fef0c7; color: #93370d; font-weight: 500; }
 .src-kijiji { background: var(--c-kijiji); } .src-craigslist { background: var(--c-craigslist); } .src-rentalsca { background: var(--c-rentalsca); }
 .src-facebook { background: var(--c-facebook); } .src-manual { background: var(--c-manual); }
+.src-zumper { background: var(--c-zumper); } .src-padmapper { background: var(--c-padmapper); } .src-rentfaster { background: var(--c-rentfaster); }
+.src-landlords { background: var(--c-landlords); } .src-fbgroups { background: var(--c-fbgroups); }
 .c-actions { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; }
 .icon-btn { border: none; background: rgba(255,255,255,.9); border-radius: 6px; width: 28px; height: 28px; cursor: pointer; font-size: 15px; color: var(--muted); }
 .icon-btn:hover { background: #fff; color: var(--ink); }
@@ -134,6 +141,8 @@ details[open] { display: flex; flex-direction: column; gap: 8px; }
 .pin.p-rentalsca { background: var(--c-rentalsca); }
 .pin.p-facebook { background: var(--c-facebook); }
 .pin.p-manual { background: var(--c-manual); }
+.pin.p-zumper { background: var(--c-zumper); } .pin.p-padmapper { background: var(--c-padmapper); } .pin.p-rentfaster { background: var(--c-rentfaster); }
+.pin.p-landlords { background: var(--c-landlords); } .pin.p-fbgroups { background: var(--c-fbgroups); }
 .pin::after { border-top-color: #fff; }
 .cluster {
   position: absolute; transform: translate(-50%, -50%); white-space: nowrap; background: rgba(16,24,40,.85); color: #fff;

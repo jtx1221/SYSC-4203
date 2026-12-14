@@ -2,7 +2,10 @@
 (function () {
   'use strict';
 
-  const SOURCE_COLORS = { kijiji: '#6b3fa0', craigslist: '#1f7a4d', rentalsca: '#d9480f', facebook: '#1864d8', manual: '#475467' };
+  const SOURCE_COLORS = {
+    kijiji: '#6b3fa0', craigslist: '#1f7a4d', rentalsca: '#d9480f', zumper: '#c2255c', padmapper: '#0c8599',
+    rentfaster: '#b08800', landlords: '#7c4a1e', facebook: '#1864d8', fbgroups: '#4263eb', manual: '#475467',
+  };
   const HRM_CENTER = [44.6700, -63.6000];
   const LS = {
     get(k, d) { try { const v = localStorage.getItem('hrm.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -241,7 +244,7 @@
       <div class="c-actions">
         <button type="button" class="icon-btn${favs.has(l.key) ? ' fav-on' : ''}" data-act="fav" data-key="${esc(l.key)}" title="Save">${favs.has(l.key) ? '★' : '☆'}</button>
         <button type="button" class="icon-btn" data-act="hide" data-key="${esc(l.key)}" title="${hidden.has(l.key) ? 'Unhide' : 'Hide'}">${hidden.has(l.key) ? '↺' : '✕'}</button>
-        ${l.source === 'facebook' || l.source === 'manual' ? `<button type="button" class="icon-btn" data-act="delete" data-key="${esc(l.key)}" title="Delete this imported listing">🗑</button>` : ''}
+        ${['facebook', 'fbgroups', 'manual'].includes(l.source) ? `<button type="button" class="icon-btn" data-act="delete" data-key="${esc(l.key)}" title="Delete this imported listing">🗑</button>` : ''}
       </div></li>`;
   }
 
