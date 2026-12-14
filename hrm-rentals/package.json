@@ -1,0 +1,15 @@
+{
+  "name": "hrm-rentals",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Personal rental listing aggregator with a map view for Halifax Regional Municipality (Nova Scotia).",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/unit.test.js"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "license": "MIT"
+}

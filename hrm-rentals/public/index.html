@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HRM Rentals: Halifax apartment finder</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="vendor/markercluster/MarkerCluster.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">⌂</span>
+      <div>
+        <h1>HRM Rentals</h1>
+        <p class="sub">Halifax Regional Municipality · <span id="status-line">loading…</span></p>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="btn-sources" class="btn ghost" title="Where listings come from and whether each source is working">Sources <span id="source-health" class="health"></span></button>
+      <div class="dropdown">
+        <button id="btn-links" class="btn ghost" aria-haspopup="true" aria-expanded="false">Search sites ▾</button>
+        <div id="links-menu" class="menu" hidden>
+          <a target="_blank" rel="noopener noreferrer" href="https://www.facebook.com/marketplace/halifax/propertyrentals">Facebook Marketplace: Halifax rentals</a>
+          <a target="_blank" rel="noopener noreferrer" href="https://www.kijiji.ca/b-search.html?categoryId=37&amp;locationId=80010">Kijiji: Halifax long-term rentals</a>
+          <a target="_blank" rel="noopener noreferrer" href="https://halifax.craigslist.org/search/apa">Craigslist: Halifax apartments</a>
+          <a target="_blank" rel="noopener noreferrer" href="https://rentals.ca/halifax">Rentals.ca: Halifax</a>
+          <a target="_blank" rel="noopener noreferrer" href="https://www.padmapper.com/apartments/halifax-ns">PadMapper: Halifax</a>
+          <a target="_blank" rel="noopener noreferrer" href="https://www.zumper.com/apartments-for-rent/halifax-ns">Zumper: Halifax</a>
+          <a target="_blank" rel="noopener noreferrer" href="https://www.rentfaster.ca/ns/halifax/">RentFaster: Halifax</a>
+        </div>
+      </div>
+      <button id="btn-import" class="btn">+ Import / Add</button>
+      <button id="btn-refresh" class="btn primary">↻ Refresh</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel" id="panel">
+      <form id="filters" class="filters" autocomplete="off">
+        <div class="row">
+          <input type="search" id="f-q" placeholder="Search: “parking”, “pets”, “Quinpool”…" aria-label="Keyword search">
+        </div>
+        <div class="row two">
+          <label>Min $<input type="number" id="f-min" inputmode="numeric" min="0" step="50" placeholder="any"></label>
+          <label>Max $<input type="number" id="f-max" inputmode="numeric" min="0" step="50" placeholder="any"></label>
+        </div>
+        <div class="row">
+          <span class="lbl">Bedrooms</span>
+          <div class="chips" id="f-beds">
+            <button type="button" data-v="0">Studio</button>
+            <button type="button" data-v="1">1</button>
+            <button type="button" data-v="2">2</button>
+            <button type="button" data-v="3">3</button>
+            <button type="button" data-v="4">4+</button>
+          </div>
+        </div>
+        <details id="more-filters">
+          <summary>More filters</summary>
+          <div class="row two">
+            <label>Min baths
+              <select id="f-baths"><option value="">Any</option><option value="1">1+</option><option value="1.5">1.5+</option><option value="2">2+</option></select>
+            </label>
+            <label>Area
+              <select id="f-area"><option value="">All of HRM</option></select>
+            </label>
+          </div>
+          <div class="row">
+            <span class="lbl">Sources</span>
+            <div class="checks" id="f-sources"></div>
+          </div>
+          <div class="row">
+            <span class="lbl">Distance from</span>
+            <div class="row two tight">
+              <select id="f-ref" aria-label="Reference point">
+                <option value="">— none —</option>
+                <option value="44.6366,-63.5917">Dalhousie (Studley)</option>
+                <option value="44.6311,-63.5793">Saint Mary’s University</option>
+                <option value="44.6710,-63.6440">Mount Saint Vincent Univ.</option>
+                <option value="44.6725,-63.5730">NSCC Ivany Campus</option>
+                <option value="44.6488,-63.5752">Downtown Halifax</option>
+                <option value="44.6463,-63.5838">QEII Halifax Infirmary</option>
+                <option value="44.6375,-63.5853">IWK Health</option>
+                <option value="44.6650,-63.5660">Alderney ferry terminal</option>
+                <option value="44.7050,-63.5800">Burnside Park</option>
+                <option value="44.6440,-63.6640">Bayers Lake</option>
+                <option value="custom">📍 Click the map to set…</option>
+              </select>
+              <label>within <input type="number" id="f-km" min="0" step="0.5" placeholder="any"> km</label>
+            </div>
+          </div>
+          <div class="row toggles">
+            <label><input type="checkbox" id="f-hrm" checked> HRM only (hide listings outside the municipality)</label>
+            <label><input type="checkbox" id="f-unknown" checked> Include listings with missing price/bedroom info</label>
+            <label><input type="checkbox" id="f-noapprox"> Hide listings with only an approximate location</label>
+            <label><input type="checkbox" id="f-new"> Only new since my last visit</label>
+            <label><input type="checkbox" id="f-fav"> Only saved ★</label>
+            <label><input type="checkbox" id="f-hidden"> Show hidden listings</label>
+          </div>
+          <button type="button" id="btn-reset" class="btn ghost small">Reset filters</button>
+        </details>
+      </form>
+
+      <div class="results-head">
+        <div><strong id="count">0</strong> <span id="count-label">listings</span></div>
+        <label class="inview"><input type="checkbox" id="f-inview" checked> Only what's on the map</label>
+        <select id="f-sort" aria-label="Sort">
+          <option value="new">Newest</option>
+          <option value="price-asc">Price ↑</option>
+          <option value="price-desc">Price ↓</option>
+          <option value="dist">Distance</option>
+        </select>
+      </div>
+      <div id="notice" class="notice" hidden></div>
+      <ul id="list" class="list" aria-live="polite"></ul>
+    </aside>
+
+    <section class="mapwrap">
+      <div id="map" aria-label="Map of listings"></div>
+      <div class="legend" id="legend"></div>
+    </section>
+  </main>
+
+  <button id="toggle-view" class="toggle-view">Show map</button>
+
+  <!-- Import / add dialog -->
+  <dialog id="dlg-import">
+    <form method="dialog" class="dlg-close"><button aria-label="Close">✕</button></form>
+    <h2>Import or add listings</h2>
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-tab="fb" role="tab">Facebook Marketplace</button>
+      <button class="tab" data-tab="manual" role="tab">Add one manually</button>
+    </div>
+    <section class="tabpane" id="tab-fb">
+      <p>Facebook needs you to be logged in and doesn't allow automated scraping, so this app never contacts Facebook itself. You capture listings in <em>your own</em> browser in two clicks:</p>
+      <ol>
+        <li>Drag this button to your bookmarks bar: <a id="bookmarklet" class="bookmarklet" href="#">📋 Copy FB rentals</a></li>
+        <li>Open <a target="_blank" rel="noopener noreferrer" href="https://www.facebook.com/marketplace/halifax/propertyrentals">Facebook Marketplace → Property Rentals (Halifax)</a>, set your filters, and scroll down to load more listings.</li>
+        <li>Click the <strong>📋 Copy FB rentals</strong> bookmark. It copies the listings on screen.</li>
+        <li>Paste below and press Import.</li>
+      </ol>
+      <textarea id="fb-paste" rows="5" placeholder="Paste here (Ctrl+V / ⌘V)…"></textarea>
+      <p class="hint">Facebook only shows the town or neighbourhood, so FB listings appear on the map with an <em>approximate</em> location (dashed pin).</p>
+      <div class="dlg-actions"><span id="fb-result" class="result"></span><button id="btn-fb-import" class="btn primary">Import</button></div>
+    </section>
+    <section class="tabpane" id="tab-manual" hidden>
+      <form id="manual-form" class="manual">
+        <label>Link <input name="url" type="url" placeholder="https://…"></label>
+        <label>Title <input name="title" required placeholder="2 bed apartment on Robie St"></label>
+        <div class="row three">
+          <label>Rent $/mo <input name="price" type="number" min="0" step="1"></label>
+          <label>Beds <input name="beds" type="number" min="0" step="1" placeholder="0 = studio"></label>
+          <label>Baths <input name="baths" type="number" min="0" step="0.5"></label>
+        </div>
+        <label>Address or neighbourhood <input name="address" placeholder="1234 Robie St, Halifax"></label>
+        <label>Notes <textarea name="description" rows="2"></textarea></label>
+        <div class="dlg-actions"><span id="manual-result" class="result"></span><button class="btn primary">Add listing</button></div>
+      </form>
+    </section>
+  </dialog>
+
+  <!-- Sources dialog -->
+  <dialog id="dlg-sources">
+    <form method="dialog" class="dlg-close"><button aria-label="Close">✕</button></form>
+    <h2>Sources</h2>
+    <table class="sources"><thead><tr><th>Source</th><th>Status</th><th>Listings</th><th>Last checked</th></tr></thead><tbody id="sources-body"></tbody></table>
+    <p class="hint" id="boundary-note"></p>
+    <p class="hint">Automatic sources are checked about once an hour, slowly and politely. If a site blocks requests or changes its layout, it shows here as an error instead of silently showing nothing. Listings that disappear from a site are removed after 2 days.</p>
+  </dialog>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="vendor/markercluster/leaflet.markercluster.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
