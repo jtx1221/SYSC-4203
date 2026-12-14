@@ -454,7 +454,12 @@
   $('#btn-fb-import').addEventListener('click', async () => {
     const out = $('#fb-result');
     let parsed;
-    try { parsed = JSON.parse($('#fb-paste').value.trim()); } catch { return result(out, 'That doesn’t look like data from the bookmark. Click it on Facebook again, then paste.', false); }
+    // Accept the bookmarklet's output, or JSON pasted from an AI assistant (e.g. Muse),
+    // which often wraps it in ```json fences or adds a sentence before/after.
+    const raw = $('#fb-paste').value.trim().replace(/```(?:json)?/gi, '');
+    const start = raw.search(/[[{]/);
+    const end = Math.max(raw.lastIndexOf('}'), raw.lastIndexOf(']'));
+    try { parsed = JSON.parse(raw.slice(start, end + 1)); } catch { return result(out, 'Couldn’t read that. Paste the bookmark’s output, or a JSON list of listings.', false); }
     const items = Array.isArray(parsed) ? parsed : parsed.items;
     if (!Array.isArray(items) || !items.length) return result(out, 'No listings found in the pasted text.', false);
     result(out, `Importing ${items.length}… (looking up locations)`, true);
