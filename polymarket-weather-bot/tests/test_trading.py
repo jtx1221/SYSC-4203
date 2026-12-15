@@ -291,3 +291,15 @@ def test_fit_blend_weight_learns_who_is_better_and_shrinks():
     assert fit_blend_weight([], 0.7) == (0.7, 0, None)
     many = [("e1", [0.0, 1.0], [1.0, 0.0], 0)] * 50
     assert fit_blend_weight(many, 0.7, 60)[1] == 1
+
+
+def test_buy_never_walks_more_than_max_walk_above_best_ask():
+    from wxbot.strategy import evaluate_buy
+
+    cfg = StrategyConfig()
+    m = MarketSpec("m", "c", Bucket(50, 51, "50-51°F"), "y", "n", 0.001, 5, 0.0, 1, True, False, None)
+    book = Book("y", [(0.10, 100)], [(0.20, 5), (0.22, 5), (0.23, 5), (0.30, 500)], 0)
+    opp, why = evaluate_buy(m, "YES", 0.90, None, False, book, cfg)
+    assert opp is not None
+    assert [p for p, _ in opp.levels] == [0.20, 0.22, 0.23]  # 0.30 is more than 3c above the best ask
+    assert opp.limit_price == 0.23

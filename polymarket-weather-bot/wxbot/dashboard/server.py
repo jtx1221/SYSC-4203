@@ -50,7 +50,8 @@ class Api:
             last = con.execute("SELECT * FROM equity WHERE mode=? ORDER BY ts DESC LIMIT 1", (self.mode,)).fetchone()
             first = con.execute("SELECT * FROM equity WHERE mode=? ORDER BY ts LIMIT 1", (self.mode,)).fetchone()
             day_start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-            day_first = con.execute("SELECT equity FROM equity WHERE mode=? AND ts>=? ORDER BY ts LIMIT 1", (self.mode, day_start)).fetchone()
+            day_first = (con.execute("SELECT equity FROM equity WHERE mode=? AND ts<? ORDER BY ts DESC LIMIT 1", (self.mode, day_start)).fetchone()
+                         or con.execute("SELECT equity FROM equity WHERE mode=? AND ts>=? ORDER BY ts LIMIT 1", (self.mode, day_start)).fetchone())
             closed = con.execute(
                 "SELECT status, realized FROM positions WHERE mode=? AND status IN ('won','lost','sold')", (self.mode,)
             ).fetchall()

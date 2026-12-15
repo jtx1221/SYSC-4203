@@ -208,6 +208,8 @@ class Bot:
         if not self.dry_run:
             if self.mode == "live":
                 self.unredeemed_usd = self._unredeemed_value()
+            if self.store.equity_baseline(self.mode, 0) is None:
+                self.mark_and_snapshot(preds, books)  # starting point, before the first trade
             self.manage_exits(preds, books)
             self.enter_trades(active, preds, books)
             self.settle(now, preds)
@@ -496,11 +498,14 @@ class Bot:
         today = datetime.now(UTC).date().isoformat()
         if self.store.get("halt_day") == today:
             return True, "daily loss limit hit"
+        # Measured on *realized* losses (settlements and sales) so the spread paid on entry, which
+        # mark-to-mid shows as an instant loss, cannot trip it; settled losses mean the model is wrong.
         day_start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-        start_equity = self.store.equity_at_or_after(self.mode, day_start)
-        if start_equity and equity < start_equity * (1 - self.cfg.risk.daily_loss_limit_frac):
+        base = self.store.equity_baseline(self.mode, day_start) or equity
+        realized = self.store.realized_since(self.mode, day_start)
+        if realized < -base * self.cfg.risk.daily_loss_limit_frac:
             self.store.set("halt_day", today)
-            self.store.error("risk", f"daily loss limit hit: equity {equity:.2f} < start {start_equity:.2f}")
+            self.store.error("risk", f"daily loss limit hit: realized {realized:.2f} today vs equity {base:.2f}")
             return True, "daily loss limit hit"
         return False, ""
 

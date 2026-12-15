@@ -59,7 +59,10 @@ def evaluate_buy(mkt: MarketSpec, outcome: str, p_model: float, mid_yes: float |
     limit = None
     best_edge = None
     q_best = None
+    first_ask = book.asks[0][0]
     for price, size in book.asks:
+        if price > first_ask + cfg.max_walk + 1e-9:
+            break  # sweeping a thin book: the deeper asks are where we are most likely the one who is wrong
         fee = taker_fee_per_share(price, mkt.fee_rate, mkt.fee_exponent)
         if locked:
             q = p_model

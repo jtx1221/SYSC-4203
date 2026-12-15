@@ -32,7 +32,8 @@ It starts in **paper mode**: it uses the real markets, prices and order books, b
    * at most $20 or 2% of equity per order;
    * at most 5% of equity per city-day;
    * at most 50% of equity at risk in total;
-   * an 8% daily loss limit, which stops new trades for the rest of the UTC day;
+   * an 8% daily loss limit on realized losses (settled or sold positions), which stops new trades for the rest of the UTC day;
+   * never paying more than the best ask + 3¢ by sweeping a thin book;
    * no trading on stale forecasts;
    * no trading on days with corrupted or conflicting reports.
 6. **Speed on new reports.** Between full cycles, the bot checks for new airport reports every 20 seconds. When one arrives, it re-prices and trades that city at once, without waiting for the next 2-minute cycle. A new report can rule buckets out, and the books take a while to catch up.

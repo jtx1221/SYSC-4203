@@ -129,8 +129,10 @@ def test_full_cycle_trades_the_mispriced_bucket_and_settles(bot):
     # signals, heartbeat, equity snapshot written
     assert bot.store.con.execute("SELECT COUNT(*) AS n FROM signals").fetchone()["n"] > 0
     assert bot.store.get("heartbeat")["events_predicted"] == 1
-    eq = bot.store.con.execute("SELECT * FROM equity").fetchall()
-    assert len(eq) == 1 and eq[0]["equity"] == pytest.approx(1000.0, abs=total_cost)  # marked at mid
+    eq = bot.store.con.execute("SELECT * FROM equity ORDER BY ts").fetchall()
+    assert len(eq) == 2
+    assert eq[0]["equity"] == pytest.approx(1000.0)  # baseline taken before the first trade
+    assert eq[1]["equity"] == pytest.approx(1000.0, abs=total_cost)  # marked at mid
     # second cycle: cooldown prevents immediate re-buying
     n_trades = bot.store.con.execute("SELECT COUNT(*) AS n FROM trades").fetchone()["n"]
     bot.cycle()
@@ -316,3 +318,20 @@ def test_sole_surviving_bucket_is_locked():
     assert p2.locked_index is None
     p3 = Prediction(np.array([1.0, 0.0, 0.0]), 70.0, 0.0, 70, [False, False, False], 0, True, True, 0, 0.0, 0.0, "observed")
     assert p3.locked_index == 0
+
+
+def test_daily_halt_uses_realized_losses_not_entry_spread(bot):
+    import time as _t
+
+    bot.cycle()
+    assert bot.store.open_positions("paper")
+    # mark-to-mid shows the entry spread as a loss, but nothing is realized: no halt
+    equity, _ = bot._equity_cash({})
+    assert bot.halted(equity * 0.5) == (False, "")
+    # a settled loss today above 8% of equity halts new trades for the day
+    pos = bot.store.open_positions("paper")[0]
+    bot.store.con.execute("UPDATE positions SET status='lost', realized=-100.0, closed_ts=? WHERE id=?", (_t.time(), pos["id"]))
+    bot.store.con.commit()
+    stop, why = bot.halted(equity)
+    assert stop and "daily loss" in why
+    assert bot.store.get("halt_day")

@@ -305,6 +305,20 @@ class Store:
         )
         self.con.commit()
 
+    def equity_baseline(self, mode: str, ts: float) -> float | None:
+        """Equity at time ``ts``: the last snapshot before it, else the first one after it."""
+        row = self.con.execute("SELECT equity FROM equity WHERE mode=? AND ts<? ORDER BY ts DESC LIMIT 1", (mode, ts)).fetchone()
+        if row is None:
+            row = self.con.execute("SELECT equity FROM equity WHERE mode=? AND ts>=? ORDER BY ts LIMIT 1", (mode, ts)).fetchone()
+        return float(row["equity"]) if row else None
+
+    def realized_since(self, mode: str, ts: float) -> float:
+        row = self.con.execute(
+            "SELECT COALESCE(SUM(realized), 0) AS s FROM positions WHERE mode=? AND status IN ('won','lost','sold') AND closed_ts>=?",
+            (mode, ts),
+        ).fetchone()
+        return float(row["s"])
+
     def equity_at_or_after(self, mode: str, ts: float) -> float | None:
         row = self.con.execute(
             "SELECT equity FROM equity WHERE mode=? AND ts>=? ORDER BY ts LIMIT 1", (mode, ts)

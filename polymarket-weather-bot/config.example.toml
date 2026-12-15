@@ -24,6 +24,7 @@ prob_floor = 0.004
 learn_calibration = true       # widen/narrow forecast spread from the bot's own resolved forecasts
 
 [strategy]
+max_walk = 0.03                # never pay more than the best ask + 3c by sweeping a thin book
 model_weight = 0.70            # decisions use 0.7*model + 0.3*market (conservative starting point)
 learn_blend = true             # re-fit that weight from resolved events: trust whichever has scored better
 blend_prior_events = 60        # how many resolved events it takes to move the weight halfway
@@ -44,7 +45,7 @@ max_trade_frac = 0.02          # of equity
 max_market_usd = 40.0
 max_event_frac = 0.05          # of equity, per city-day
 max_total_exposure_frac = 0.50
-daily_loss_limit_frac = 0.08   # stop opening trades for the rest of the UTC day
+daily_loss_limit_frac = 0.08   # realized losses today above this fraction of equity: no new trades until 00:00 UTC
 max_open_positions = 80
 min_order_usd = 1.0
 

@@ -69,6 +69,7 @@ class StrategyConfig:
     min_price: float = 0.03                  # never buy below this (tail risk) unless locked
     max_price: float = 0.95                  # never buy above this unless locked
     max_spread_for_blend: float = 0.12       # ignore market mid when spread is wider
+    max_walk: float = 0.03                   # never pay more than best ask + this (thin books: deeper asks are often informed)
     locked_min_edge: float = 0.01            # outcomes already decided by observations
     locked_max_price: float = 0.995
     exit_enabled: bool = True
@@ -85,7 +86,7 @@ class RiskConfig:
     max_market_usd: float = 40.0             # total cost basis in one bucket
     max_event_frac: float = 0.05             # of equity, across buckets of one event
     max_total_exposure_frac: float = 0.50    # of equity, all open positions
-    daily_loss_limit_frac: float = 0.08      # halt new trades for the UTC day after this drawdown
+    daily_loss_limit_frac: float = 0.08      # halt new trades for the UTC day once realized losses today exceed this
     max_open_positions: int = 80
     min_order_usd: float = 1.0
 
