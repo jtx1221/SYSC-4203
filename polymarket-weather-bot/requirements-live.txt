@@ -1,0 +1,3 @@
+-r requirements.txt
+# Official Polymarket SDK (Polymarket/py-sdk). Only needed for LIVE trading.
+polymarket-client==0.24.0

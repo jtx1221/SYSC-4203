@@ -1,0 +1,61 @@
+# Copy to config.toml and edit. Every key is optional; defaults are shown.
+# Secrets never go in this file: use environment variables (see README).
+
+[bot]
+mode = "paper"                 # "paper" (simulated fills on live order books) or "live"
+db_path = "data/wxbot.db"
+log_path = "data/wxbot.log"
+cycle_seconds = 120
+fast_poll_seconds = 20         # between cycles, poll for new airport reports and act on them at once (0 = off)
+paper_starting_cash = 1000.0
+kinds = ["high", "low"]        # which daily markets to trade
+max_days_ahead = 1             # 0 = station's today only, 1 = today + tomorrow
+city_blocklist = []            # e.g. ["Hong Kong"]
+
+[model]
+use_ensemble = true            # ECMWF/GFS/ICON/GEM ensembles (falls back to deterministic models)
+ensemble_share = 0.65
+deterministic_refresh_minutes = 60
+ensemble_refresh_minutes = 180
+max_forecast_age_hours = 8.0
+bias_days = 10
+sigma_growth = 0.10            # forecast error variance growth, °C² per hour of lead time
+prob_floor = 0.004
+learn_calibration = true       # widen/narrow forecast spread from the bot's own resolved forecasts
+
+[strategy]
+max_walk = 0.03                # never pay more than the best ask + 3c by sweeping a thin book
+model_weight = 0.70            # decisions use 0.7*model + 0.3*market (conservative starting point)
+learn_blend = true             # re-fit that weight from resolved events: trust whichever has scored better
+blend_prior_events = 60        # how many resolved events it takes to move the weight halfway
+min_edge = 0.05                # min expected profit per $1 share, after the taker fee
+min_roi = 0.10                 # min expected profit / price
+min_price = 0.03
+max_price = 0.95
+locked_min_edge = 0.01         # outcomes already decided by observed airport reports
+locked_max_price = 0.995
+exit_enabled = true
+exit_edge = 0.06
+kelly_fraction = 0.25
+market_cooldown_minutes = 20
+
+[risk]
+max_trade_usd = 20.0
+max_trade_frac = 0.02          # of equity
+max_market_usd = 40.0
+max_event_frac = 0.05          # of equity, per city-day
+max_total_exposure_frac = 0.50
+daily_loss_limit_frac = 0.08   # realized losses today above this fraction of equity: no new trades until 00:00 UTC
+max_open_positions = 80
+min_order_usd = 1.0
+
+[live]
+# To trade real money you must type this exact phrase:
+# confirm = "I UNDERSTAND THIS TRADES REAL MONEY"
+confirm = ""
+max_live_trade_usd = 10.0      # extra hard cap per order in live mode
+auto_redeem = false
+
+[dashboard]
+host = "127.0.0.1"
+port = 8050
