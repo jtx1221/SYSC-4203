@@ -1,0 +1,241 @@
+from datetime import date
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from wxbot.broker import LiveBroker, PaperBroker, walk_bids
+from wxbot.config import RiskConfig, StrategyConfig
+from wxbot.db import Store
+from wxbot.model import Prediction
+from wxbot.polymarket import Book, parse_book
+from wxbot.rules import Bucket, EventSpec, MarketSpec, taker_fee_per_share
+from wxbot.strategy import (
+    RiskState,
+    evaluate_buy,
+    evaluate_exit,
+    find_opportunities,
+    kelly_stake,
+    plan_fill,
+    risk_budget,
+)
+
+
+def mkt(i=0, lo=10, hi=10, fee=0.01):
+    return MarketSpec(market_id=f"m{i}", condition_id=f"c{i}", bucket=Bucket(lo, hi, f"{lo}°C"), yes_token=f"y{i}",
+                      no_token=f"n{i}", tick=0.001, min_size=5, fee_rate=fee, fee_exponent=1, accepting_orders=True,
+                      closed=False, yes_price_final=None)
+
+
+def book(token, bids, asks):
+    return Book(token, sorted(bids, key=lambda x: -x[0]), sorted(asks, key=lambda x: x[0]), 0)
+
+
+def test_parse_book_sorts_best_first():
+    b = parse_book({"asset_id": "t", "bids": [{"price": "0.01", "size": "5"}, {"price": "0.40", "size": "10"}],
+                    "asks": [{"price": "0.99", "size": "5"}, {"price": "0.45", "size": "3"}]})
+    assert b.best_bid == 0.40 and b.best_ask == 0.45 and b.mid() == pytest.approx(0.425)
+
+
+def test_buy_requires_edge_after_fee_and_blend():
+    cfg = StrategyConfig()
+    m = mkt()
+    # model 60%, market mid 40% (tight) -> fair = .7*.6+.3*.4 = .54 ; ask .45 -> edge .54-.45-fee ≈ .0875
+    yes = book("y0", [(0.35, 100)], [(0.45, 50), (0.47, 50), (0.52, 50)])
+    opp, _ = evaluate_buy(m, "YES", 0.60, 0.40, False, yes, cfg)
+    assert opp is not None
+    assert opp.p_fair == pytest.approx(0.54)
+    assert opp.edge == pytest.approx(0.54 - 0.45 - taker_fee_per_share(0.45, 0.01, 1))
+    # .47 still passes (edge .0675, roi .14); .52 fails (edge .0175)
+    assert opp.limit_price == 0.47 and len(opp.levels) == 2
+    # no edge when the model agrees with the market
+    opp2, _ = evaluate_buy(m, "YES", 0.42, 0.40, False, yes, cfg)
+    assert opp2 is None
+
+
+def test_no_mid_shrinks_toward_price():
+    cfg = StrategyConfig()
+    m = mkt()
+    yes = book("y0", [], [(0.30, 50)])
+    opp, _ = evaluate_buy(m, "YES", 0.40, None, False, yes, cfg)
+    # q = .7*.4 + .3*.3 = .37 -> edge .07 - fee
+    assert opp is not None and opp.p_fair == pytest.approx(0.37)
+    opp, _ = evaluate_buy(m, "YES", 0.35, None, False, yes, cfg)
+    assert opp is None
+
+
+def test_price_limits_and_locked_override():
+    cfg = StrategyConfig()
+    m = mkt()
+    cheap = book("y0", [], [(0.01, 100)])
+    assert evaluate_buy(m, "YES", 0.20, None, False, cheap, cfg)[0] is None  # below min_price
+    dear = book("n0", [], [(0.97, 100)])
+    assert evaluate_buy(m, "NO", 0.999, None, False, dear, cfg)[0] is None  # above max_price
+    opp, _ = evaluate_buy(m, "NO", 1.0, None, True, dear, cfg)  # outcome decided by observations
+    assert opp is not None and opp.locked and opp.edge == pytest.approx(0.03 - taker_fee_per_share(0.97, 0.01, 1))
+
+
+def test_find_opportunities_respects_reliability_and_dead_buckets():
+    cfg = StrategyConfig()
+    ms = [mkt(0, None, 9), mkt(1, 10, 10), mkt(2, 11, None)]
+    ev = EventSpec("e", "s", "t", "X", "high", "C", "ABCD", date(2026, 1, 1), ms)
+    probs = np.array([0.0, 0.2, 0.8])
+    pred = Prediction(probs, 10.5, 1.0, 10, [True, False, False], None, False, True, 10, 3.0, 1.0, "det")
+    books = {
+        "y0": book("y0", [(0.01, 10)], [(0.02, 10)]),
+        "n0": book("n0", [(0.97, 10)], [(0.98, 100)]),  # dead bucket: NO pays $1 for sure
+        "y1": book("y1", [(0.19, 10)], [(0.21, 10)]),
+        "n1": book("n1", [(0.78, 10)], [(0.80, 10)]),
+        "y2": book("y2", [(0.78, 10)], [(0.80, 10)]),
+        "n2": book("n2", [(0.19, 10)], [(0.21, 10)]),
+    }
+    opps, rows = find_opportunities(ev, pred, books, cfg)
+    assert [(o.market.market_id, o.outcome, o.locked) for o in opps] == [("m0", "NO", True)]
+    assert len(rows) == 6
+    pred.reliable = False
+    assert find_opportunities(ev, pred, books, cfg) == ([], [])
+
+
+def test_plan_fill_walks_book_with_fees():
+    shares, notional, fee = plan_fill([(0.40, 10), (0.50, 100)], 10.0, 0.01, 1)
+    unit1 = 0.40 + taker_fee_per_share(0.40, 0.01, 1)
+    unit2 = 0.50 + taker_fee_per_share(0.50, 0.01, 1)
+    exp2 = int(((10.0 - 10 * unit1) / unit2) * 100) / 100
+    assert shares == pytest.approx(10 + exp2)
+    assert notional + fee <= 10.0 + 1e-9
+
+
+def test_risk_budget_caps():
+    cfg = RiskConfig()
+    st = RiskState(equity=1000, cash=1000, exposure_total=0, exposure_event=0, exposure_market=0, open_positions=0, halted=False)
+    assert risk_budget(st, cfg) == (20.0, "trade")
+    st.exposure_event = 45
+    assert risk_budget(st, cfg)[0] == pytest.approx(5.0)
+    st.exposure_event = 0
+    st.exposure_total = 499
+    assert risk_budget(st, cfg)[0] == pytest.approx(1.0)
+    st.halted = True
+    assert risk_budget(st, cfg)[0] == 0.0
+    st.halted = False
+    st.exposure_total = 0
+    assert risk_budget(st, cfg, live_cap=7.5)[0] == 7.5
+
+
+def test_kelly_stake():
+    cfg = StrategyConfig()
+    m = mkt(fee=0.0)
+    opp, _ = evaluate_buy(m, "YES", 0.60, 0.40, False, book("y0", [(0.39, 10)], [(0.41, 100)]), cfg)
+    # fair .54, cost .41 -> f = .13/.59 ; quarter Kelly of $1000
+    assert kelly_stake(opp, 1000, cfg) == pytest.approx(0.25 * 1000 * (0.54 - 0.41) / 0.59)
+
+
+def test_exit_rules():
+    cfg = StrategyConfig()
+    b = book("y0", [(0.70, 10)], [(0.72, 10)])
+    assert evaluate_exit("YES", 0.55, 0.60, False, False, b, 0.01, 1, cfg).sell  # bid .70 > fair .60 + .06
+    assert not evaluate_exit("YES", 0.70, 0.68, False, False, b, 0.01, 1, cfg).sell
+    assert not evaluate_exit("YES", 0.1, 0.1, True, False, b, 0.01, 1, cfg).sell  # never sell a locked winner
+    assert evaluate_exit("YES", 0.0, 0.0, False, True, book("y0", [(0.01, 10)], []), 0.01, 1, cfg).sell
+
+
+def test_paper_broker_and_accounting(tmp_path):
+    store = Store(str(tmp_path / "t.db"))
+    cfg = StrategyConfig()
+    m = mkt()
+    ev = EventSpec("e1", "s", "Highest temperature in X on January 1?", "X", "high", "C", "ABCD", date(2026, 1, 1), [m])
+    opp, _ = evaluate_buy(m, "YES", 0.60, 0.40, False, book("y0", [(0.35, 100)], [(0.45, 50)]), cfg)
+    fill = PaperBroker().buy(opp, 10.0)
+    assert fill.shares == pytest.approx(int(10.0 / (0.45 + taker_fee_per_share(0.45, 0.01, 1)) * 100) / 100)
+    pid = store.record_buy(mode="paper", ev=ev, mkt=m, outcome="YES", token_id="y0", shares=fill.shares, price=fill.avg_price,
+                           fee=fill.fee, p_model=0.6, p_fair=0.54, edge=0.08, reason="test")
+    cost = fill.shares * fill.avg_price + fill.fee
+    assert store.paper_cash(1000) == pytest.approx(1000 - cost)
+    # sell half
+    half = round(fill.shares / 2, 2)
+    sold, gross, fee = walk_bids([(0.60, 100)], half, 0.5, 0.01, 1)
+    pnl = store.record_sell(mode="paper", position_id=pid, shares=sold, price=gross / sold, fee=fee, reason="t")
+    assert pnl == pytest.approx(gross - fee - cost * sold / fill.shares)
+    # settle the rest as a win
+    left = fill.shares - sold
+    pnl2 = store.record_settlement(mode="paper", position_id=pid, payout_per_share=1.0)
+    assert pnl2 == pytest.approx(left - cost * left / fill.shares)
+    pos = store.con.execute("SELECT * FROM positions WHERE id=?", (pid,)).fetchone()
+    assert pos["status"] == "won" and pos["realized"] == pytest.approx(pnl + pnl2)
+    assert store.paper_cash(1000) == pytest.approx(1000 + pnl + pnl2)
+    assert store.open_positions("paper") == []
+
+
+def test_losing_settlement(tmp_path):
+    store = Store(str(tmp_path / "t.db"))
+    m = mkt()
+    ev = EventSpec("e1", "s", "t", "X", "high", "C", "ABCD", date(2026, 1, 1), [m])
+    pid = store.record_buy(mode="paper", ev=ev, mkt=m, outcome="NO", token_id="n0", shares=10, price=0.3, fee=0.01,
+                           p_model=0.5, p_fair=0.5, edge=0.1, reason="t")
+    pnl = store.record_settlement(mode="paper", position_id=pid, payout_per_share=0.0)
+    assert pnl == pytest.approx(-3.01)
+    assert store.con.execute("SELECT status FROM positions WHERE id=?", (pid,)).fetchone()["status"] == "lost"
+
+
+class FakeClient:
+    def __init__(self, resp):
+        self.resp = resp
+        self.calls = []
+        self.wallet = "0xabc"
+
+    def place_market_order(self, **kw):
+        self.calls.append(kw)
+        return self.resp
+
+    def get_balance_allowance(self, **kw):
+        return SimpleNamespace(balance=12_340_000, allowances={})
+
+
+def test_live_broker_buy_uses_fak_with_price_cap():
+    cfg = StrategyConfig()
+    m = mkt()
+    opp, _ = evaluate_buy(m, "YES", 0.60, 0.40, False, book("y0", [(0.35, 100)], [(0.45, 50), (0.47, 50)]), cfg)
+    resp = SimpleNamespace(ok=True, order_id="o1", status="matched", making_amount=9.0, taking_amount=20.0)
+    client = FakeClient(resp)
+    br = LiveBroker("k", client=client)
+    fill = br.buy(opp, 9.999)
+    call = client.calls[0]
+    assert call["order_type"] == "FAK" and call["side"] == "BUY" and str(call["amount"]) == "9.99"
+    assert str(call["max_price"]) == "0.47" and call["token_id"] == "y0"
+    assert fill.shares == 20.0 and fill.avg_price == pytest.approx(0.45)
+    assert br.cash() == pytest.approx(12.34)
+
+
+def test_live_broker_rejected_order_records_nothing():
+    cfg = StrategyConfig()
+    m = mkt()
+    opp, _ = evaluate_buy(m, "YES", 0.60, 0.40, False, book("y0", [(0.35, 100)], [(0.45, 50)]), cfg)
+    client = FakeClient(SimpleNamespace(ok=False, code="fak_not_filled", message="no match"))
+    assert LiveBroker("k", client=client).buy(opp, 5.0) is None
+
+
+def test_books_batch_failure_falls_back_to_single_requests():
+    from wxbot.http import HttpError
+    from wxbot.polymarket import Polymarket
+
+    class Http:
+        def __init__(self):
+            self.gets = []
+
+        def post_json(self, url, body):
+            raise HttpError(url, 400, "bad token in batch")
+
+        def get_json(self, url, params=None):
+            t = params["token_id"]
+            self.gets.append(t)
+            if t == "bad":
+                raise HttpError(url, 404, "no book")
+            return {"asset_id": t, "bids": [{"price": "0.40", "size": "10"}, {"price": "0.45", "size": "5"}],
+                    "asks": [{"price": "0.50", "size": "7"}], "timestamp": "1"}
+
+    http = Http()
+    pm = Polymarket(http)
+    pm.clob_gate.min_interval_s = 0
+    out = pm.books(["a", "bad", "b", "a"])
+    assert set(out) == {"a", "b"}
+    assert http.gets == ["a", "bad", "b"]
+    assert out["a"].best_bid == 0.45 and out["a"].best_ask == 0.50

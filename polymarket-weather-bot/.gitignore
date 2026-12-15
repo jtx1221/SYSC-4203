@@ -1,0 +1,10 @@
+data/
+*.db
+*.db-wal
+*.db-shm
+*.log
+.env
+config.toml
+__pycache__/
+.pytest_cache/
+.venv/

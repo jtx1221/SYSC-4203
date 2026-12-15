@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="control-token" content="__CONTROL_TOKEN__">
+  <title>wxbot · Polymarket weather</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <h1>wxbot</h1>
+      <div class="sub">Polymarket daily-temperature markets · forecast models vs. the crowd</div>
+    </div>
+    <div class="status">
+      <span id="mode-badge" class="badge">—</span>
+      <span id="hb" class="hb"><span class="dot"></span><span id="hb-text">connecting…</span></span>
+      <button id="pause-btn" class="btn" type="button" disabled>Pause trading</button>
+    </div>
+  </header>
+
+  <div id="alert" class="alert" hidden><span class="icon">!</span><span id="alert-text"></span></div>
+
+  <section class="hero-row">
+    <div class="card hero">
+      <div class="label">Equity</div>
+      <div class="hero-value" id="equity">—</div>
+      <div class="delta" id="total-pnl">—</div>
+    </div>
+    <div class="tiles">
+      <div class="tile"><div class="label">Wins / losses</div><div class="value" id="t-wl">—</div><div class="foot" id="t-wl-foot">settled positions</div></div>
+      <div class="tile"><div class="label">Realized P&amp;L</div><div class="value" id="t-real">—</div><div class="foot">closed positions</div></div>
+      <div class="tile"><div class="label">Unrealized P&amp;L</div><div class="value" id="t-unreal">—</div><div class="foot">open positions at mid</div></div>
+      <div class="tile"><div class="label">Today</div><div class="value" id="t-today">—</div><div class="foot">since 00:00 UTC</div></div>
+      <div class="tile"><div class="label">Open positions</div><div class="value" id="t-open">—</div><div class="foot" id="t-open-foot">—</div></div>
+      <div class="tile"><div class="label">Cash</div><div class="value" id="t-cash">—</div><div class="foot" id="t-trades">—</div></div>
+      <div class="tile"><div class="label">Model Brier score</div><div class="value" id="t-brier">—</div><div class="foot" id="t-brier-foot">lower is better</div></div>
+      <div class="tile"><div class="label">Market Brier score</div><div class="value" id="t-mbrier">—</div><div class="foot" id="t-mbrier-foot">same events, market prices</div></div>
+    </div>
+  </section>
+
+  <div class="filters" role="group" aria-label="Time range">
+    <span class="label">Range</span>
+    <div class="seg" id="range">
+      <button type="button" data-hours="24">24h</button>
+      <button type="button" data-hours="168" aria-pressed="true">7d</button>
+      <button type="button" data-hours="720">30d</button>
+      <button type="button" data-hours="0">All</button>
+    </div>
+  </div>
+
+  <section class="grid2">
+    <div class="card">
+      <div class="card-head"><h2>Equity</h2><button class="link" type="button" data-toggle="equity-table">Show table</button></div>
+      <div class="chart" id="equity-chart"></div>
+      <div class="table-wrap" id="equity-table" hidden></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Realized P&amp;L by day</h2><button class="link" type="button" data-toggle="daily-table">Show table</button></div>
+      <div class="chart" id="daily-chart"></div>
+      <div class="table-wrap" id="daily-table" hidden></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Open positions <span class="muted" id="open-count"></span></h2></div>
+    <div class="table-wrap"><table id="open-table"></table></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Opportunities right now</h2></div>
+    <p class="hint">Model probability vs. best ask after the taker fee. "Fair" blends the model with the market mid (conservative). Candidates are bought only if risk limits allow.</p>
+    <div class="table-wrap"><table id="signals-table"></table></div>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <div class="card-head"><h2>Closed positions</h2></div>
+      <div class="table-wrap"><table id="closed-table"></table></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Recent trades</h2></div>
+      <div class="table-wrap"><table id="trades-table"></table></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary id="health-summary">Health: errors and refused markets</summary>
+      <div id="health"></div>
+    </details>
+  </section>
+
+  <footer>Updates every 10 seconds. Paper mode simulates fills against live Polymarket order books. Nothing here is financial advice.</footer>
+</div>
+</div>
+</body>
+</html>
