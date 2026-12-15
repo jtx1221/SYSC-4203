@@ -137,7 +137,36 @@ class Store:
         ).fetchall()
         return [(r["mean"], r["sd"], r["our_value"]) for r in rows]
 
+    def blend_samples(self, since_ts: float) -> list[tuple[str, list[float], list[float], int]]:
+        """(event_id, model probs, normalised market mids, winner) for resolved events, every reliable
+        prediction that had a two-sided market reference on every bucket."""
+        rows = self.con.execute(
+            """SELECT p.event_id, p.probs, p.market, e.winner_index FROM predictions p JOIN events e ON e.event_id=p.event_id
+               WHERE e.status='resolved' AND e.winner_index IS NOT NULL AND p.reliable=1 AND p.market IS NOT NULL
+                 AND p.ts >= ?""",
+            (since_ts,),
+        ).fetchall()
+        out = []
+        for r in rows:
+            probs = json.loads(r["probs"])
+            mk = json.loads(r["market"] or "null")
+            w = int(r["winner_index"])
+            if not mk or len(mk) != len(probs) or any(x is None for x in mk) or sum(mk) <= 0 or w >= len(probs):
+                continue
+            s = sum(mk)
+            out.append((r["event_id"], probs, [x / s for x in mk], w))
+        return out
+
     # ---------------- signals ----------------
+    def replace_signals_for(self, event_ids: list[str], rows: list[dict]) -> None:
+        with self.con:
+            self.con.executemany("DELETE FROM signals WHERE event_id=?", [(e,) for e in event_ids])
+            self.con.executemany(
+                """INSERT INTO signals VALUES(:ts,:event_id,:market_id,:city,:kind,:day,:label,:outcome,
+                   :p_model,:p_fair,:price,:edge,:action,:note)""",
+                rows,
+            )
+
     def replace_signals(self, rows: list[dict]) -> None:
         with self.con:
             self.con.execute("DELETE FROM signals")

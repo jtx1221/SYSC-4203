@@ -20,6 +20,7 @@ class BotConfig:
     db_path: str = "data/wxbot.db"
     log_path: str = "data/wxbot.log"
     cycle_seconds: int = 120                 # main loop period
+    fast_poll_seconds: int = 20              # between cycles, check for new airport reports this often (0 = off)
     discovery_minutes: int = 10              # how often to re-list markets
     paper_starting_cash: float = 1000.0
     kinds: list[str] = field(default_factory=lambda: ["high", "low"])
@@ -60,7 +61,9 @@ class ModelConfig:
 
 @dataclass
 class StrategyConfig:
-    model_weight: float = 0.70               # blend: p = w*model + (1-w)*market_mid
+    model_weight: float = 0.70               # blend: p = w*model + (1-w)*market_mid (starting value)
+    learn_blend: bool = True                 # re-fit model_weight from resolved events (model vs market Brier)
+    blend_prior_events: float = 60.0         # pseudo-events holding the weight at model_weight until data accrues
     min_edge: float = 0.05                   # min (prob - price - fee) per share
     min_roi: float = 0.10                    # min edge / price
     min_price: float = 0.03                  # never buy below this (tail risk) unless locked

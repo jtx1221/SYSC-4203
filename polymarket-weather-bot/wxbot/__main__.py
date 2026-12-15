@@ -78,6 +78,19 @@ def cmd_verify(args, cfg) -> None:
     sys.exit(0 if not res.mismatches and res.checked > 0 else 1)
 
 
+def cmd_backtest(args, cfg) -> None:
+    from .backtest import report, run_backtest
+
+    try:
+        res = run_backtest(days=args.days, half_spread=args.half_spread, cfg=cfg, max_events=args.max_events,
+                           cache_dir=str(Path(cfg.bot.db_path).parent / "backtest_cache"))
+    except RuntimeError as exc:
+        print(f"\nBacktest stopped: {exc}")
+        sys.exit(2)
+    print()
+    print(report(res, cfg, args.half_spread))
+
+
 def cmd_live_check(args, cfg) -> None:
     from .broker import LiveBroker, check_geoblock
     from .config import LIVE_CONFIRM_PHRASE
@@ -108,10 +121,15 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("verify", help="check the rule engine against recently resolved markets")
     p.add_argument("--days", type=int, default=10)
     sub.add_parser("live-check", help="check live-trading prerequisites (no orders)")
+    p = sub.add_parser("backtest", help="replay recently resolved markets without hindsight: model vs market, simulated P&L")
+    p.add_argument("--days", type=int, default=5, help="resolved days to replay (airport archive allows ~5 with full bias history)")
+    p.add_argument("--half-spread", type=float, default=0.025, help="assumed cost above the market price per share (median spread is ~5c)")
+    p.add_argument("--max-events", type=int, default=0, help="sample at most this many events (0 = all)")
     args = ap.parse_args(argv)
     cfg = load_config(args.config)
     _logging(cfg.bot.log_path if args.cmd == "run" else None, args.verbose)
-    {"run": cmd_run, "scan": cmd_scan, "dashboard": cmd_dashboard, "verify": cmd_verify, "live-check": cmd_live_check}[args.cmd](args, cfg)
+    {"run": cmd_run, "scan": cmd_scan, "dashboard": cmd_dashboard, "verify": cmd_verify, "live-check": cmd_live_check,
+     "backtest": cmd_backtest}[args.cmd](args, cfg)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ mode = "paper"                 # "paper" (simulated fills on live order books) o
 db_path = "data/wxbot.db"
 log_path = "data/wxbot.log"
 cycle_seconds = 120
+fast_poll_seconds = 20         # between cycles, poll for new airport reports and act on them at once (0 = off)
 paper_starting_cash = 1000.0
 kinds = ["high", "low"]        # which daily markets to trade
 max_days_ahead = 1             # 0 = station's today only, 1 = today + tomorrow
@@ -23,7 +24,9 @@ prob_floor = 0.004
 learn_calibration = true       # widen/narrow forecast spread from the bot's own resolved forecasts
 
 [strategy]
-model_weight = 0.70            # decisions use 0.7*model + 0.3*market (conservative)
+model_weight = 0.70            # decisions use 0.7*model + 0.3*market (conservative starting point)
+learn_blend = true             # re-fit that weight from resolved events: trust whichever has scored better
+blend_prior_events = 60        # how many resolved events it takes to move the weight halfway
 min_edge = 0.05                # min expected profit per $1 share, after the taker fee
 min_roi = 0.10                 # min expected profit / price
 min_price = 0.03

@@ -420,7 +420,9 @@
     setText("t-trades", `${s.trades} trades`);
     const b = s.brier || {};
     setText("t-brier", b.model_paired !== null && b.model_paired !== undefined ? num(b.model_paired, 3) : b.model !== null && b.model !== undefined ? num(b.model, 3) : "—");
-    setText("t-brier-foot", b.events ? `${b.events} resolved events · lower is better` : "needs resolved events");
+    const bl = hbd.blend;
+    const blendTxt = bl && bl.weight !== undefined ? ` · decisions weight model ${pct(bl.weight, 0)}${bl.events ? ` (learned, ${bl.events} events)` : " (default)"}` : "";
+    setText("t-brier-foot", (b.events ? `${b.events} resolved events · lower is better` : "needs resolved events") + blendTxt);
     setText("t-mbrier", b.market_paired !== null && b.market_paired !== undefined ? num(b.market_paired, 3) : "—");
     const beats = b.model_paired !== null && b.market_paired !== null && b.paired_events;
     setText("t-mbrier-foot", beats ? (b.model_paired < b.market_paired ? `model better on ${b.paired_events} events` : `market better on ${b.paired_events} events`) : "same events, market prices");

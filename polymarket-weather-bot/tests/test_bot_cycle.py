@@ -246,3 +246,73 @@ def test_live_unredeemed_winnings_stay_in_equity(bot):
     assert bot._unredeemed_value() == 0.0
     assert bot.store.get("unredeemed") == {}
     assert bot.broker.cash() == pytest.approx(1000.0 + realized)
+
+
+def _report(t, tenths, kind="METAR"):
+    whole = (tenths + 5) // 10
+    return f"{kind} KLGA {t:%d%H%M}Z 17005KT 10SM {whole:02d}/M05 A2953 RMK AO2 T0{tenths:03d}1050"
+
+
+def test_fast_step_acts_on_a_new_report_within_the_cycle(tmp_path):
+    cfg = Config()
+    cfg.bot.db_path = str(tmp_path / "fast.db")
+    b = Bot(cfg)
+    now = datetime.now(UTC)
+    today = now.astimezone(TZ).date()
+    ev = make_event(today)
+    b.pm = FakePM(ev)
+    b.metar = FakeMetar(now)
+    b.om = FakeOM(now)
+    # today so far: a steady warm-up, 10.0C rising 0.1C per report, so the latest report is the day's high
+    start, _ = local_day_bounds(today, TZ)
+    keep = [o for o in b.metar.obs if o.time < start]
+    t = start.replace(minute=51) if start.minute <= 51 else start
+    lines, k = [], 0
+    while t <= now - timedelta(minutes=2):
+        lines.append(_report(t, 100 + k))
+        t += timedelta(hours=1)
+        k += 1
+    b.metar.obs = keep + parse_metar_text("\n".join(lines), now)
+    b.cycle()
+    assert b.fast_step() == []  # nothing new yet
+    before = {(p["label"], p["outcome"]) for p in b.store.open_positions("paper")}
+    high = 100 + k - 1 if k else None
+
+    # a new routine report 2.5C above the day's high so far (14.5C+ -> 58F+): buckets below it die
+    t_new = now.replace(second=0, microsecond=0)
+    if t_new.minute == 51:
+        t_new -= timedelta(minutes=1)
+    new_tenths = (high if high is not None else 100) + 25
+    new_f = (9 * new_tenths + 1625) // 50
+    b.metar.obs += parse_metar_text(_report(t_new, new_tenths), now + timedelta(minutes=1))
+    assert b.fast_step() == ["KLGA"]
+    pos = {(p["label"], p["outcome"]): p for p in b.store.open_positions("paper")}
+    new = set(pos) - before
+    assert new, "expected trades on the buckets the new report ruled out"
+    for label, outcome in new:
+        m = next(m for m in ev.markets if m.bucket.label == label)
+        dead = m.bucket.hi is not None and m.bucket.hi < new_f
+        reason = b.store.con.execute("SELECT reason FROM trades WHERE position_id=?", (pos[(label, outcome)]["id"],)).fetchone()["reason"]
+        if dead:
+            assert outcome == "NO" and reason.startswith("LOCKED")
+    old_f = (9 * high + 1625) // 50 if high is not None else -999
+    newly_dead = {m.bucket.label for m in ev.markets if m.bucket.hi is not None and old_f <= m.bucket.hi < new_f}
+    assert newly_dead
+    # no YES left open on any bucket the report killed (sold as locked losers in the same step) ...
+    assert not any(o == "YES" and lab in newly_dead for lab, o in pos)
+    # ... and the near-certain NO side was bought on at least one of them
+    assert any(o == "NO" and lab in newly_dead for lab, o in new)
+    # SPECI reports never trigger anything (they don't count for resolution)
+    b.metar.obs += parse_metar_text(_report(t_new, new_tenths + 10, "SPECI"), now + timedelta(minutes=1))
+    assert b.fast_step() == []
+
+
+def test_sole_surviving_bucket_is_locked():
+    from wxbot.model import Prediction
+
+    p = Prediction(np.array([0.0, 0.0, 1.0]), 70.0, 0.0, 70, [True, True, False], None, False, True, 7, 1.0, 1.0, "det")
+    assert p.locked_index == 2
+    p2 = Prediction(np.array([0.0, 0.5, 0.5]), 70.0, 0.0, 70, [True, False, False], None, False, True, 7, 1.0, 1.0, "det")
+    assert p2.locked_index is None
+    p3 = Prediction(np.array([1.0, 0.0, 0.0]), 70.0, 0.0, 70, [False, False, False], 0, True, True, 0, 0.0, 0.0, "observed")
+    assert p3.locked_index == 0

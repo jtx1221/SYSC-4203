@@ -97,8 +97,9 @@ def find_opportunities(ev: EventSpec, pred: Prediction, books: dict[str, Book], 
         yes_book = books.get(m.yes_token)
         no_book = books.get(m.no_token)
         mid = market_mid(yes_book, cfg)
-        locked_yes = pred.final_index == i
-        locked_no = pred.dead[i] or (pred.final_index is not None and pred.final_index != i)
+        li = pred.locked_index
+        locked_yes = li == i
+        locked_no = pred.dead[i] or (li is not None and li != i)
         for outcome, book, p_out, locked in (
             ("YES", yes_book, p_yes, locked_yes),
             ("NO", no_book, 1.0 - p_yes, locked_no),
@@ -115,6 +116,36 @@ def find_opportunities(ev: EventSpec, pred: Prediction, books: dict[str, Book], 
             })
     opps.sort(key=lambda o: o.edge, reverse=True)
     return opps, rows
+
+
+def fit_blend_weight(samples: list[tuple[str, list[float], list[float], int]], prior: float,
+                     prior_events: float = 60.0, lo: float = 0.1, hi: float = 0.9) -> tuple[float, int, float | None]:
+    """Learn how much to trust the model vs the market from resolved events.
+
+    Grid-searches w in w*model + (1-w)*market for the lowest Brier score (each event weighted
+    equally however often it was predicted), then shrinks toward ``prior`` with ``prior_events``
+    pseudo-events and clamps to [lo, hi]. Returns (weight, events used, raw best weight).
+    """
+    by_event: dict[str, list[tuple[list[float], list[float], int]]] = {}
+    for eid, model, market, winner in samples:
+        by_event.setdefault(eid, []).append((model, market, winner))
+    n = len(by_event)
+    if n == 0:
+        return prior, 0, None
+    best_w, best_b = prior, math.inf
+    for k in range(21):
+        w = k / 20
+        tot = 0.0
+        for preds in by_event.values():
+            e = 0.0
+            for model, market, winner in preds:
+                e += sum((w * a + (1 - w) * b - (1.0 if i == winner else 0.0)) ** 2
+                         for i, (a, b) in enumerate(zip(model, market)))
+            tot += e / len(preds)
+        if tot < best_b - 1e-12:
+            best_w, best_b = w, tot
+    shrunk = (n * best_w + prior_events * prior) / (n + prior_events)
+    return min(max(shrunk, lo), hi), n, best_w
 
 
 def kelly_stake(opp: Opportunity, equity: float, cfg: StrategyConfig) -> float:

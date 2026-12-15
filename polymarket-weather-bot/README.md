@@ -4,7 +4,11 @@ wxbot trades Polymarket's daily **"Highest/Lowest temperature in <city> on <date
 
 It starts in **paper mode**: it uses the real markets, prices and order books, but fills are simulated. Live trading is opt-in and guarded (see below).
 
-> **No bot can guarantee profit.** This one is built to *measure* whether it has an edge before you risk money: the dashboard compares the model's Brier score with the market's own prices on every resolved market. Run paper mode for at least 1–2 weeks. Go live only if the model beats the market and paper P&L is positive, and then with small size.
+> **No bot can guarantee profit.** This one is built to *measure* whether it has an edge before you risk money:
+> 1. `python -m wxbot backtest` replays the last days of resolved markets using only data that existed at the time, and scores the model against the market's own prices.
+> 2. In paper mode, the dashboard keeps the same scoreboard live.
+>
+> Go live only if the model beats the market there and paper P&L is positive after fees. Even then, start with small size.
 
 ## Why this niche
 
@@ -23,7 +27,7 @@ It starts in **paper mode**: it uses the real markets, prices and order books, b
    * the hours the station actually reports;
    * its reporting precision.
 3. **Probability engine.** Every forecast series is bias-corrected and nudged toward the latest observation for the next few hours. The bot then takes the extreme over the not-yet-observed hours. A 40,000-sample Monte Carlo adds lead-time-dependent error, merges it with the observed extreme so far, quantises like the station reports, applies the official rounding, and counts bucket hits. Buckets ruled out by observations get exactly 0. The forecast spread self-calibrates from the bot's own resolved forecasts.
-4. **Strategy** (`wxbot/strategy.py`). The bot decides on a *blend* of 70% model and 30% market mid, so it never fully trusts itself. It buys YES or NO only when the edge after fees is at least 5¢ per share and at least 10% of the price. It also skips prices below 3¢ or above 95¢. Outcomes already decided by observations are the exception: there the bot accepts a 1¢ edge up to 99.5¢. Size is quarter-Kelly.
+4. **Strategy** (`wxbot/strategy.py`). The bot decides on a *blend* of model and market mid. It starts at 70% model and 30% market and **re-learns the weight from resolved markets**: if the market has been scoring better than the model, the bot leans on the market price, sees fewer edges and trades less. It buys YES or NO only when the edge after fees is at least 5¢ per share and at least 10% of the price. It also skips prices below 3¢ or above 95¢. Outcomes already decided by observations are the exception: there the bot accepts a 1¢ edge up to 99.5¢, and these trades go first. Examples: a bucket the day's high has already passed, or the only bucket still possible. Size is quarter-Kelly.
 5. **Risk** (all configurable):
    * at most $20 or 2% of equity per order;
    * at most 5% of equity per city-day;
@@ -31,7 +35,8 @@ It starts in **paper mode**: it uses the real markets, prices and order books, b
    * an 8% daily loss limit, which stops new trades for the rest of the UTC day;
    * no trading on stale forecasts;
    * no trading on days with corrupted or conflicting reports.
-6. **Execution.** Orders are fill-and-kill with a worst-price cap, so nothing rests on the book and nothing fills at a price the strategy didn't accept.
+6. **Speed on new reports.** Between full cycles, the bot checks for new airport reports every 20 seconds. When one arrives, it re-prices and trades that city at once, without waiting for the next 2-minute cycle. A new report can rule buckets out, and the books take a while to catch up.
+7. **Execution.** Orders are fill-and-kill with a worst-price cap, so nothing rests on the book and nothing fills at a price the strategy didn't accept.
 
 ### Verified against real resolutions
 
@@ -49,6 +54,7 @@ python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\a
 pip install -r requirements.txt
 
 python -m wxbot verify             # optional: re-check the rules engine (takes ~10 min)
+python -m wxbot backtest           # replay recently resolved markets without hindsight (~10 min first time)
 python -m wxbot scan               # price everything once, print opportunities, no orders
 python -m wxbot run --dashboard    # paper trading + dashboard at http://localhost:8050
 ```
@@ -57,11 +63,28 @@ Copy `config.example.toml` to `config.toml` to change anything. Unknown keys are
 
 The first cycle loads 12 days of airport history for every station, so it takes a few minutes. Later cycles take seconds; each station's history is reloaded every 6 hours, a few stations at a time.
 
+### Backtest
+
+`python -m wxbot backtest --days 5` replays every market that resolved in the last 5 days. Each market is replayed at four decision times: 18:00 the day before, and 08:00, 12:00 and 15:00 on the day. At each one, the bot gets only what it could have known then:
+* airport reports published by then;
+* forecast runs at least 1–2 days old, from Open-Meteo's previous-runs archive, so no run published after the decision is used;
+* Polymarket's price at that hour.
+
+It prints the model's and the market's Brier scores side by side, plus the trades the strategy would have made and their P&L. Each entry pays the market price plus an assumed half-spread (`--half-spread`, default 2.5¢) and the fee, and is held to resolution. It also shows a bootstrap 90% interval for the return and the best-fitting model/market weight.
+
+Read it as follows. If the model's Brier score isn't below the market's, there is no edge, whatever the P&L line says. The P&L is optimistic in one way: real books are thin. It is pessimistic in another: the live bot uses fresher forecasts and reacts to reports within seconds.
+
+### What the order books look like (measured Dec 15, 2026)
+
+* **Thin.** For buckets priced 5–95¢, the median bid–ask spread is 5¢, and one in four is 20¢ or wider. The median depth at the best ask is about $3. Expect this strategy to work at tens of dollars per trade, not thousands.
+* **No free baskets.** Buying every bucket of an event costs $1.00–1.02 for a guaranteed $1. Other bots already arbitrage that away, so wxbot doesn't try.
+* **The model and the market often disagree.** A one-off scan priced 128 events and found 40+ "edges" of 12–42 points. Some will be the market being wrong. Others will be the model being wrong. Only the backtest and paper results can tell which, which is why the blend weight is learned rather than assumed.
+
 ### Dashboard
 
 Open `http://localhost:8050`. It shows:
 * equity, total and today's P&L, wins/losses and win rate, realized and unrealized P&L, exposure and cash;
-* model vs. market Brier scores;
+* model vs. market Brier scores, and how much the bot currently trusts the model;
 * an equity curve and daily realized P&L, each with a table view;
 * open positions, including provisional W/L once the day's result is known but not yet paid;
 * live opportunities, closed positions, recent trades, errors, and markets the bot refused.
@@ -90,7 +113,7 @@ Forecasts come from Open-Meteo's free API, which is limited to about 10,000 call
 pip install pytest && python -m pytest -q
 ```
 
-The suite has 76 tests. They cover:
+The suite has 88 tests. They cover:
 * every worked rounding example in the market rules, plus an exhaustive check against exact fractions;
 * METAR parsing edge cases: SPECI, unlabeled reports, DST days, corrections, the real corrupted Chicago report;
 * model behaviour: bias, observed lock-in, end-of-day certainty;
@@ -99,7 +122,12 @@ The suite has 76 tests. They cover:
 * paper and live broker behaviour;
 * P&L accounting;
 * the dashboard API and its control-token check;
-* a full offline bot cycle: discover → price → trade → settle.
+* a full offline bot cycle: discover → price → trade → settle;
+* the 20-second fast path acting on a new report, and ignoring SPECI reports;
+* live accounting of won-but-unredeemed positions;
+* the backtest's no-hindsight rules (forecast-run age, price timing) and a synthetic replay;
+* the learned model/market weight;
+* the HTTP layer never sleeping for a server's hours-long `Retry-After`.
 
 ## Layout
 
@@ -113,5 +141,6 @@ wxbot/broker.py      paper fills on live books; live FAK orders via the official
 wxbot/bot.py         main loop: discover, price, trade, settle, snapshot
 wxbot/db.py          SQLite ledger (trades, positions, equity, predictions)
 wxbot/verify.py      replay resolved markets vs. official results
+wxbot/backtest.py    walk-forward backtest: model vs market, simulated P&L, no hindsight
 wxbot/dashboard/     local web dashboard
 ```

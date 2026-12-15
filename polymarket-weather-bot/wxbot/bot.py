@@ -23,6 +23,7 @@ from .strategy import (
     evaluate_exit,
     fair_yes,
     find_opportunities,
+    fit_blend_weight,
     kelly_stake,
     market_mid,
     plan_fill,
@@ -79,6 +80,9 @@ class Bot:
         self.new_predictions: dict[str, int] = {}
         self.history_batch = 8  # stale stations whose 12-day METAR history is reloaded per cycle
         self.unredeemed_usd = 0.0  # live: winnings of resolved markets still held as tokens
+        self.active: list[EventSpec] = []
+        self.blend_prior = cfg.strategy.model_weight
+        self.blend_info: dict = {"weight": cfg.strategy.model_weight, "events": 0, "raw": None}
 
     # ------------------------------------------------------------------ setup
     def _make_broker(self):
@@ -106,8 +110,70 @@ class Bot:
             except Exception as exc:  # noqa: BLE001 - the loop must survive anything
                 log.exception("cycle failed")
                 self.store.error("cycle", repr(exc))
-            elapsed = time.time() - started
-            time.sleep(max(5.0, self.cfg.bot.cycle_seconds - elapsed))
+            next_full = started + max(5.0, float(self.cfg.bot.cycle_seconds))
+            fast = self.cfg.bot.fast_poll_seconds
+            while True:
+                wait = next_full - time.time()
+                if wait <= 0:
+                    break
+                time.sleep(min(wait, fast) if fast > 0 else wait)
+                if fast > 0 and next_full - time.time() > 3:
+                    self.fast_step()
+
+    def fast_step(self) -> list[str]:
+        """Act on new airport reports within seconds instead of waiting for the next full cycle.
+
+        The edge here is speed on near-certainties: a new report can rule buckets out or lock the
+        day's outcome, and the order books take a while to catch up.
+        """
+        try:
+            changed = self.poll_new_reports()
+            if changed:
+                log.info("new reports from %s: re-pricing their markets", ", ".join(changed))
+                self.fast_cycle(changed)
+            return changed
+        except KeyboardInterrupt:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            log.exception("fast step failed")
+            self.store.error("fast", repr(exc))
+            return []
+
+    def poll_new_reports(self) -> list[str]:
+        stations = sorted({ev.station for ev in self.active if ev.station in self.obs_hist_ts})
+        if not stations:
+            return []
+        fresh = self.metar.fetch(stations, 2, datetime.now(UTC))
+        changed = []
+        for icao in stations:
+            old = self.obs.get(icao, [])
+            seen = {o.raw for o in old}
+            new = [o for o in fresh.get(icao, []) if o.raw not in seen]
+            if not new:
+                continue
+            self.obs[icao] = sorted(old + new, key=lambda o: o.time)
+            if any(o.routine for o in new):  # SPECI reports never count for resolution
+                changed.append(icao)
+        return changed
+
+    def fast_cycle(self, stations: list[str]) -> None:
+        now = datetime.now(UTC)
+        evs = [ev for ev in self.active if ev.station in set(stations)]
+        preds: dict[str, Prediction] = {}
+        self.new_predictions = {}
+        for ev in evs:
+            p = self.predict_event(ev, now)
+            if p is not None:
+                preds[ev.event_id] = p
+        ids = set(preds)
+        tokens = [t for ev in evs if ev.event_id in ids for m in ev.markets for t in (m.yes_token, m.no_token)]
+        tokens += [p["token_id"] for p in self.store.open_positions(self.mode) if p["event_id"] in ids]
+        books = self.pm.books(tokens) if tokens else {}
+        rows = self.build_signals(evs, preds, books)
+        if not self.dry_run:
+            self.manage_exits(preds, books)
+            self.enter_trades(evs, preds, books)
+        self.store.replace_signals_for([ev.event_id for ev in evs], rows)
 
     def cycle(self) -> dict:
         t0 = time.time()
@@ -116,6 +182,7 @@ class Bot:
             self.discover()
         positions = self.store.open_positions(self.mode)
         active = self.select_events(now, {p["event_id"] for p in positions})
+        self.active = active
         stations = sorted({ev.station for ev in active})
         self.ensure_stations(stations)
         self.refresh_forecasts([s for s in stations if s in self.stations])
@@ -161,6 +228,7 @@ class Bot:
             "ensemble_blocked_until": (self.om.blocked_until.get("ensemble").isoformat() if self.om.blocked_until.get("ensemble") else None),
             "forecast_blocked_until": (self.om.blocked_until.get("forecast").isoformat() if self.om.blocked_until.get("forecast") else None),
             "calibration": {f"{lo:g}-{hi:g}h": round(v, 3) for (lo, hi), v in self.calib.items()},
+            "blend": self.blend_info,
             "notes": dict(list(self.notes.items())[-20:]),
         }
         self.store.set("heartbeat", stats)
@@ -310,9 +378,19 @@ class Bot:
         return clim
 
     def refresh_calibration(self) -> None:
-        if not self.cfg.model.learn_calibration or time.time() - self.calib_ts < 3600:
+        if time.time() - self.calib_ts < 3600:
             return
         self.calib_ts = time.time()
+        sc = self.cfg.strategy
+        if sc.learn_blend:
+            samples = self.store.blend_samples(time.time() - 45 * 86400)
+            w, n, raw = fit_blend_weight(samples, self.blend_prior, sc.blend_prior_events)
+            if n and abs(w - sc.model_weight) > 1e-9:
+                log.info("blend weight %.2f -> %.2f (%d resolved events, best fit %.2f)", sc.model_weight, w, n, raw)
+            sc.model_weight = w
+            self.blend_info = {"weight": round(w, 3), "events": n, "raw": raw}
+        if not self.cfg.model.learn_calibration:
+            return
         for lo, hi in LEAD_CLASSES:
             samples = self.store.calibration_samples(lo, hi)
             k = 10.0
@@ -441,7 +519,8 @@ class Bot:
             if pred is None or not pred.reliable:
                 continue
             opps, _ = find_opportunities(ev, pred, books, self.cfg.strategy)
-            for opp in opps:
+            # outcomes already decided by observations first: near-riskless and gone within minutes
+            for opp in sorted(opps, key=lambda o: (not o.locked, -o.edge)):
                 m = opp.market
                 other = m.no_token if opp.outcome == "YES" else m.yes_token
                 if self.store.open_position(self.mode, other) is not None:
@@ -499,8 +578,9 @@ class Bot:
             is_yes = p["outcome"] == "YES"
             p_model_out = p_yes if is_yes else 1 - p_yes
             p_fair_out = None if fy is None else (fy if is_yes else 1 - fy)
-            yes_locked = pred.final_index == idx
-            no_locked = pred.dead[idx] or (pred.final_index is not None and pred.final_index != idx)
+            li = pred.locked_index
+            yes_locked = li == idx
+            no_locked = pred.dead[idx] or (li is not None and li != idx)
             locked_win = yes_locked if is_yes else no_locked
             locked_lose = no_locked if is_yes else yes_locked
             book = books.get(p["token_id"])

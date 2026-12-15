@@ -141,6 +141,15 @@ class Prediction:
     source: str
     notes: list[str] = field(default_factory=list)
 
+    @property
+    def locked_index(self) -> int | None:
+        """Bucket that must win: the day is decided, or observations have ruled out every other bucket
+        (e.g. a high already inside "X or higher" - it can only go up)."""
+        if self.final_index is not None:
+            return self.final_index
+        alive = [i for i, d in enumerate(self.dead) if not d]
+        return alive[0] if len(alive) == 1 else None
+
 
 def _weights(series: list[Series], has_ens: bool, cfg: ModelConfig) -> np.ndarray:
     w = np.zeros(len(series))

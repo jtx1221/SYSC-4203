@@ -273,3 +273,21 @@ def test_open_meteo_429_uses_retry_after_and_blocks_further_calls():
     with pytest.raises(RateLimited):
         om.ensemble(40.0, -73.0, ["gfs_seamless"])
     assert Http.calls == 1  # second call refused locally, no request sent
+
+
+def test_fit_blend_weight_learns_who_is_better_and_shrinks():
+    from wxbot.strategy import fit_blend_weight
+
+    # market always right, model always wrong -> weight falls toward the floor, held back by the prior
+    samples = [(f"e{i}", [0.0, 1.0], [1.0, 0.0], 0) for i in range(200)]
+    w, n, raw = fit_blend_weight(samples, prior=0.7, prior_events=60)
+    assert n == 200 and raw == 0.0
+    assert w == pytest.approx(max(0.1, (200 * 0.0 + 60 * 0.7) / 260))
+    # model always right -> weight rises but is capped
+    samples = [(f"e{i}", [1.0, 0.0], [0.5, 0.5], 0) for i in range(500)]
+    w, n, raw = fit_blend_weight(samples, prior=0.7, prior_events=60)
+    assert raw == 1.0 and w == 0.9
+    # no data -> prior; repeated predictions of one event count once
+    assert fit_blend_weight([], 0.7) == (0.7, 0, None)
+    many = [("e1", [0.0, 1.0], [1.0, 0.0], 0)] * 50
+    assert fit_blend_weight(many, 0.7, 60)[1] == 1
