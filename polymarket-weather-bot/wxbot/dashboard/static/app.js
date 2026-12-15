@@ -2,7 +2,7 @@
 (() => {
   const TOKEN = document.querySelector('meta[name="control-token"]').content;
   const SVGNS = "http://www.w3.org/2000/svg";
-  const state = { hours: 168, summary: null };
+  const state = { hours: 168, summary: null, expanded: {} };
 
   // ---------- formatting ----------
   const usd = (v, sign = false) => {
@@ -56,9 +56,12 @@
     return p;
   }
 
-  function table(id, columns, rows, emptyText) {
+  // On narrow screens CSS turns rows into cards: each cell shows its column label (data-label),
+  // the `title` column becomes the card heading and `minor` columns are hidden.
+  function table(id, columns, rows, emptyText, opts = {}) {
     const t = $(id);
     t.replaceChildren();
+    t.classList.toggle("cards", opts.cards !== false);
     const thead = el("thead");
     const hr = el("tr");
     for (const c of columns) hr.appendChild(el("th", { class: c.num ? "num" : null }, c.label));
@@ -72,10 +75,12 @@
     for (const r of rows) {
       const tr = el("tr");
       for (const c of columns) {
-        const td = el("td", { class: [c.num ? "num" : "", c.wrap ? "wrap" : ""].join(" ").trim() || null });
+        const td = el("td", { class: [c.num ? "num" : "", c.wrap ? "wrap" : "", c.title ? "title" : "", c.minor ? "minor" : ""].join(" ").trim() || null });
+        td.dataset.label = c.label;
         const v = c.value(r);
         if (v instanceof Node) td.appendChild(v);
         else td.textContent = v === null || v === undefined ? "—" : String(v);
+        if (c.title && c.extra) td.appendChild(el("span", { class: "m-only" }, " · " + c.extra(r)));
         if (c.cls) {
           const k = c.cls(r);
           if (k) td.classList.add(k);
@@ -86,7 +91,28 @@
     }
     t.appendChild(thead);
     t.appendChild(tbody);
+    // phones: show the first few cards, with a button for the rest
+    const wrap = t.parentElement;
+    let more = wrap && wrap.nextElementSibling && wrap.nextElementSibling.classList.contains("more-btn") ? wrap.nextElementSibling : null;
+    const long = opts.cards !== false && rows.length > MOBILE_ROWS;
+    t.classList.toggle("collapsed", long && !state.expanded[id]);
+    if (long && wrap) {
+      if (!more) {
+        more = el("button", { class: "btn more-btn", type: "button" });
+        more.addEventListener("click", () => {
+          state.expanded[id] = !state.expanded[id];
+          t.classList.toggle("collapsed", !state.expanded[id]);
+          more.textContent = state.expanded[id] ? "Show fewer" : `Show all (${more.dataset.n})`;
+        });
+        wrap.after(more);
+      }
+      more.dataset.n = String(rows.length);
+      more.textContent = state.expanded[id] ? "Show fewer" : `Show all (${rows.length})`;
+    } else if (more) {
+      more.remove();
+    }
   }
+  const MOBILE_ROWS = 6;
 
   async function getJSON(path) {
     const r = await fetch(path, { cache: "no-store" });
@@ -154,8 +180,9 @@
       tableBox.replaceChildren();
       return;
     }
-    const W = Math.max(320, box.clientWidth), H = 250;
-    const m = { l: 64, r: 74, t: 14, b: 26 };
+    const narrow = box.clientWidth < 520;
+    const W = Math.max(280, box.clientWidth), H = narrow ? 200 : 250;
+    const m = narrow ? { l: 50, r: 64, t: 12, b: 24 } : { l: 64, r: 74, t: 14, b: 26 };
     const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
     let ymin = Math.min(...ys), ymax = Math.max(...ys);
     if (startEquity !== null && startEquity !== undefined) { ymin = Math.min(ymin, startEquity); ymax = Math.max(ymax, startEquity); }
@@ -212,11 +239,16 @@
       const scale = box.clientWidth / W;
       tip.show(cx * scale, cy * scale, usd(p[1]), when(p[0]), cssVar("--series-1"));
     };
-    hit.addEventListener("pointermove", (ev) => {
+    const scrub = (ev) => {
       const r = s.getBoundingClientRect();
       showAt(pick(((ev.clientX - r.left) / r.width) * W));
+    };
+    hit.addEventListener("pointermove", scrub);
+    hit.addEventListener("pointerdown", scrub);
+    hit.addEventListener("pointerleave", (ev) => {
+      if (ev.pointerType === "touch") return; // finger lifted: leave the reading on screen
+      cross.setAttribute("visibility", "hidden"); hoverDot.setAttribute("visibility", "hidden"); tip.hide();
     });
-    hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hoverDot.setAttribute("visibility", "hidden"); tip.hide(); });
     hit.addEventListener("focus", () => showAt(points.length - 1));
     hit.addEventListener("blur", () => { tip.hide(); cross.setAttribute("visibility", "hidden"); hoverDot.setAttribute("visibility", "hidden"); });
 
@@ -228,7 +260,7 @@
     table("equity-table-inner", [
       { label: "Time", value: (p) => when(p[0]) },
       { label: "Equity", num: true, value: (p) => usd(p[1]) },
-    ], sample, "No data");
+    ], sample, "No data", { cards: false });
   }
 
   // ---------- daily realized P&L columns ----------
@@ -242,8 +274,9 @@
       $("daily-table").replaceChildren();
       return;
     }
-    const W = Math.max(280, box.clientWidth), H = 250;
-    const m = { l: 56, r: 12, t: 18, b: 26 };
+    const narrow = box.clientWidth < 520;
+    const W = Math.max(260, box.clientWidth), H = narrow ? 180 : 250;
+    const m = { l: narrow ? 48 : 56, r: 12, t: 18, b: 26 };
     const vals = rows.map((r) => r.pnl);
     const yt = niceTicks(Math.min(0, ...vals), Math.max(0, ...vals), 4);
     const Y = (v) => m.t + (1 - (v - yt.lo) / (yt.hi - yt.lo)) * (H - m.t - m.b);
@@ -274,7 +307,8 @@
       const label = `${r.d} · ${r.w} won, ${r.l} lost`;
       const on = () => { vis.classList.add("active"); const sc = box.clientWidth / W; tip.show(cx * sc, Math.min(y0, y1) * sc, usd(r.pnl, true), label, cssVar(r.pnl >= 0 ? "--gain" : "--loss")); };
       const off = () => { vis.classList.remove("active"); tip.hide(); };
-      hitR.addEventListener("pointerenter", on); hitR.addEventListener("pointerleave", off);
+      hitR.addEventListener("pointerenter", on); hitR.addEventListener("pointerdown", on);
+      hitR.addEventListener("pointerleave", (ev) => { if (ev.pointerType !== "touch") off(); });
       hitR.addEventListener("focus", on); hitR.addEventListener("blur", off);
       g.appendChild(vis);
       g.appendChild(hitR);
@@ -298,7 +332,7 @@
       { label: "Won", num: true, value: (r) => r.w },
       { label: "Lost", num: true, value: (r) => r.l },
       { label: "Realized P&L", num: true, value: (r) => usd(r.pnl, true), cls: (r) => signCls(r.pnl) },
-    ], rows.slice().reverse(), "No data");
+    ], rows.slice().reverse(), "No data", { cards: false });
   }
 
   // ---------- tables ----------
@@ -307,10 +341,10 @@
   function renderOpen(rows) {
     $("open-count").textContent = rows.length ? `(${rows.length})` : "";
     table("open-table", [
-      { label: "Market", value: marketName },
-      { label: "Bucket", value: (r) => r.label },
-      { label: "Side", value: (r) => el("span", { class: "side" }, r.outcome) },
-      { label: "Shares", num: true, value: (r) => num(r.shares) },
+      { label: "Market", title: true, value: marketName, extra: (r) => `${r.label} ${r.outcome}` },
+      { label: "Bucket", minor: true, value: (r) => r.label },
+      { label: "Side", minor: true, value: (r) => el("span", { class: "side" }, r.outcome) },
+      { label: "Shares", num: true, minor: true, value: (r) => num(r.shares) },
       { label: "Avg cost", num: true, value: (r) => cents(r.cost / Math.max(r.shares, 1e-9)) },
       { label: "Mark", num: true, value: (r) => cents(r.last_mark) },
       { label: "Model", num: true, value: (r) => pct(r.last_fair) },
@@ -322,9 +356,9 @@
 
   function renderClosed(rows) {
     table("closed-table", [
-      { label: "Market", value: marketName },
-      { label: "Bucket", value: (r) => r.label },
-      { label: "Side", value: (r) => r.outcome },
+      { label: "Market", title: true, value: marketName, extra: (r) => `${r.label} ${r.outcome}` },
+      { label: "Bucket", minor: true, value: (r) => r.label },
+      { label: "Side", minor: true, value: (r) => r.outcome },
       { label: "Result", value: (r) => (r.status === "sold" ? pill(r.realized > 0 ? "win" : "loss", r.realized > 0 ? "Sold +" : "Sold −") : r.realized > 0 ? pill("win", "Won") : pill("loss", "Lost")) },
       { label: "P&L", num: true, value: (r) => usd(r.realized, true), cls: (r) => signCls(r.realized) },
       { label: "Closed", value: (r) => (r.closed_ts ? when(r.closed_ts) : "—") },
@@ -334,28 +368,28 @@
   function renderTrades(rows) {
     table("trades-table", [
       { label: "Time", value: (r) => when(r.ts) },
-      { label: "Market", value: (r) => (r.city ? marketName(r) : r.event_id) },
-      { label: "Bucket", value: (r) => r.label },
-      { label: "Action", value: (r) => `${r.side} ${r.outcome}` },
-      { label: "Shares", num: true, value: (r) => num(r.shares) },
+      { label: "Market", title: true, value: (r) => (r.city ? marketName(r) : r.event_id), extra: (r) => `${r.label} ${r.side} ${r.outcome}` },
+      { label: "Bucket", minor: true, value: (r) => r.label },
+      { label: "Action", minor: true, value: (r) => `${r.side} ${r.outcome}` },
+      { label: "Shares", num: true, minor: true, value: (r) => num(r.shares) },
       { label: "Price", num: true, value: (r) => cents(r.price) },
       { label: "Cash", num: true, value: (r) => usd(r.cash_delta, true), cls: (r) => signCls(r.cash_delta) },
-      { label: "Why", wrap: true, value: (r) => r.reason },
+      { label: "Why", wrap: true, minor: true, value: (r) => r.reason },
     ], rows.slice(0, 60), "No trades yet.");
   }
 
   function renderSignals(rows) {
     const shown = rows.filter((r) => r.action === "candidate").concat(rows.filter((r) => r.action !== "candidate")).slice(0, 25);
     table("signals-table", [
-      { label: "Market", value: marketName },
-      { label: "Bucket", value: (r) => r.label },
-      { label: "Side", value: (r) => r.outcome },
+      { label: "Market", title: true, value: marketName, extra: (r) => `${r.label} ${r.outcome}` },
+      { label: "Bucket", minor: true, value: (r) => r.label },
+      { label: "Side", minor: true, value: (r) => r.outcome },
       { label: "Model", num: true, value: (r) => pct(r.p_model) },
       { label: "Fair", num: true, value: (r) => pct(r.p_fair) },
       { label: "Ask", num: true, value: (r) => cents(r.price) },
       { label: "Edge", num: true, value: (r) => (r.edge === null ? "—" : (r.edge * 100).toFixed(1) + "¢"), cls: (r) => (r.action === "candidate" ? "pos" : "muted") },
       { label: "Status", value: (r) => (r.action === "candidate" ? pill(r.note && r.note.startsWith("LOCKED") ? "locked" : "win", r.note && r.note.startsWith("LOCKED") ? "Locked-in" : "Candidate") : el("span", { class: "muted" }, r.action === "skip" ? "Skipped" : "No edge")) },
-      { label: "Note", wrap: true, value: (r) => r.note },
+      { label: "Note", wrap: true, minor: true, value: (r) => r.note },
     ], shown, "Waiting for the first pricing cycle…");
   }
 
@@ -390,7 +424,8 @@
     const age = s.heartbeat_ts ? Date.now() / 1000 - s.heartbeat_ts : Infinity;
     const stale = age > Math.max(600, 4 * ((s.heartbeat && s.heartbeat.cycle_ms) || 0) / 1000);
     hb.className = "hb " + (stale ? "stale" : "ok");
-    $("hb-text").textContent = s.heartbeat_ts ? (stale ? "bot not responding · last cycle " : "running · last cycle ") + ago(s.heartbeat_ts) : "waiting for first cycle";
+    $("hb-text").textContent = s.heartbeat_ts ? (stale ? "not responding · " : "running · ") + ago(s.heartbeat_ts) : "waiting for first cycle";
+    $("hb").title = s.heartbeat_ts ? "last completed cycle: " + when(s.heartbeat_ts) : "";
     btn.disabled = false;
     btn.textContent = s.paused ? "Resume trading" : "Pause trading";
     btn.classList.toggle("on", !!s.paused);
@@ -476,7 +511,13 @@
     });
   }
   let resizeTimer;
-  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(refresh, 200); });
+  let lastWidth = window.innerWidth;
+  window.addEventListener("resize", () => {
+    if (window.innerWidth === lastWidth) return;
+    lastWidth = window.innerWidth;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(refresh, 200);
+  });
   refresh();
   setInterval(refresh, 10000);
 })();

@@ -81,3 +81,66 @@ def test_http_server_and_control_token(tmp_path):
         assert store.get("paused") is True
     finally:
         httpd.shutdown()
+
+
+def test_network_mode_requires_access_key(tmp_path):
+    import http.client
+
+    cfg, store = _seed(tmp_path)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(Api(cfg), "tok", set(), access_key="k" * 24))
+    port = httpd.server_address[1]
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+    def req(method, path, headers=None, body=None):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        c.request(method, path, body=body, headers=headers or {})
+        r = c.getresponse()
+        out = (r.status, dict(r.getheaders()), r.read())
+        c.close()
+        return out
+
+    try:
+        # no key: locked, for pages, data and control alike (any Host header)
+        for path in ("/", "/index.html", "/api/summary", "/api/positions?status=open"):
+            st, _, body = req("GET", path, {"Host": "192.168.1.20:8050"})
+            assert st == 401
+        assert req("GET", "/static/app.js")[0] == 200  # public code, no secrets
+        assert req("GET", "/static/icon-192.png")[0] == 200
+        assert b"tok" not in req("GET", "/")[2]  # the control token is never shown without the key
+        st, _, _ = req("POST", "/api/control", {"X-Control-Token": "tok"}, b'{"action":"pause"}')
+        assert st == 401 and store.get("paused") is not True
+        # wrong key
+        assert req("GET", "/?key=nope")[0] == 401
+        # right key once: cookie set, redirected to a clean URL
+        st, hdrs, _ = req("GET", "/?key=" + "k" * 24)
+        assert st == 303 and hdrs["Location"] == "/"
+        cookie = hdrs["Set-Cookie"]
+        assert cookie.startswith("wxkey=" + "k" * 24) and "HttpOnly" in cookie and "SameSite=Lax" in cookie
+        jar = {"Cookie": "wxkey=" + "k" * 24}
+        st, _, body = req("GET", "/", jar)
+        assert st == 200 and b"tok" in body
+        assert req("GET", "/api/summary", jar)[0] == 200
+        assert req("GET", "/static/manifest.webmanifest", jar)[0] == 200
+        # control still needs the page token as well as the cookie
+        assert req("POST", "/api/control", jar, b'{"action":"pause"}')[0] == 403
+        st, _, _ = req("POST", "/api/control", {**jar, "X-Control-Token": "tok"}, b'{"action":"pause"}')
+        assert st == 200 and store.get("paused") is True
+    finally:
+        httpd.shutdown()
+
+
+def test_dashboard_key_is_generated_once_and_private(tmp_path, monkeypatch):
+    import os
+    import stat
+
+    from wxbot.dashboard.server import dashboard_key
+
+    monkeypatch.delenv("WXBOT_DASHBOARD_KEY", raising=False)
+    cfg = Config()
+    cfg.bot.db_path = str(tmp_path / "d" / "bot.db")
+    k1 = dashboard_key(cfg)
+    assert len(k1) >= 20 and dashboard_key(cfg) == k1
+    mode = stat.S_IMODE(os.stat(tmp_path / "d" / "dashboard.key").st_mode)
+    assert mode & 0o077 == 0
+    monkeypatch.setenv("WXBOT_DASHBOARD_KEY", "from-env-key-123456")
+    assert dashboard_key(cfg) == "from-env-key-123456"

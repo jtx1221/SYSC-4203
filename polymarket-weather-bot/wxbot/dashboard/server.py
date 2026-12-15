@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import secrets
+import socket
 import sqlite3
 import time
 from contextlib import closing
@@ -17,7 +19,22 @@ from ..db import connect
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
-CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".webmanifest": "application/manifest+json",
+}
+KEY_COOKIE = "wxkey"
+LOCKED_PAGE = b"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>wxbot</title>
+<link rel="stylesheet" href="/static/style.css"></head>
+<body><div class="viz-root"><div class="wrap"><div class="card">
+<h2>wxbot dashboard is locked</h2>
+<p>Open the link printed in the terminal where the bot is running. It contains your access key,
+and this device will remember it for 90 days.</p></div></div></div></body></html>"""
 
 
 def _rows(cur) -> list[dict]:
@@ -207,7 +224,17 @@ def _rows_list(rows) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def make_handler(api: Api, token: str, allowed_hosts: set[str]):
+def _cookie(header: str | None, name: str) -> str:
+    for part in (header or "").split(";"):
+        k, _, v = part.strip().partition("=")
+        if k == name:
+            return v
+    return ""
+
+
+def make_handler(api: Api, token: str, allowed_hosts: set[str], access_key: str | None = None):
+    """``access_key``: required (as ?key= once, then a cookie) when serving beyond localhost."""
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "wxbot"
 
@@ -215,7 +242,35 @@ def make_handler(api: Api, token: str, allowed_hosts: set[str]):
             log.debug("dashboard: " + fmt, *args)
 
         def _host_ok(self) -> bool:
+            if access_key:
+                return True  # authenticated by key instead (a rebinding site cannot hold our cookie)
             return not allowed_hosts or (self.headers.get("Host") or "") in allowed_hosts
+
+        def _authed(self, q: dict) -> bool:
+            if not access_key:
+                return True
+            got = _cookie(self.headers.get("Cookie"), KEY_COOKIE) or (q.get("key") or [""])[0]
+            return secrets.compare_digest(got.encode(), access_key.encode())
+
+        def _gate(self, url, q) -> bool:
+            """True if the request may proceed; otherwise a response has been sent."""
+            if not self._host_ok():
+                self._send(403, b"forbidden", "text/plain")
+                return False
+            # static files are public code/icons (phones fetch the manifest and icons without cookies);
+            # the page itself (it carries the control token) and all data stay behind the key
+            if not url.path.startswith("/static/") and not self._authed(q):
+                self._send(401, LOCKED_PAGE, CONTENT_TYPES[".html"])
+                return False
+            if access_key and "key" in q and url.path in ("/", "/index.html"):
+                # remember this device, and drop the key from the address bar / history
+                self.send_response(303)
+                self.send_header("Location", "/")
+                self.send_header("Set-Cookie", f"{KEY_COOKIE}={access_key}; Max-Age=7776000; Path=/; HttpOnly; SameSite=Lax")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return False
+            return True
 
         def _send(self, code: int, body: bytes, ctype: str) -> None:
             self.send_response(code)
@@ -231,10 +286,10 @@ def make_handler(api: Api, token: str, allowed_hosts: set[str]):
             self._send(code, json.dumps(obj, default=str).encode(), "application/json")
 
         def do_GET(self):  # noqa: N802
-            if not self._host_ok():
-                return self._send(403, b"forbidden", "text/plain")
             url = urlparse(self.path)
             q = parse_qs(url.query)
+            if not self._gate(url, q):
+                return None
             try:
                 if url.path in ("/", "/index.html"):
                     html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__CONTROL_TOKEN__", token)
@@ -264,9 +319,10 @@ def make_handler(api: Api, token: str, allowed_hosts: set[str]):
             return self._send(404, b"not found", "text/plain")
 
         def do_POST(self):  # noqa: N802
-            if not self._host_ok():
-                return self._send(403, b"forbidden", "text/plain")
-            if urlparse(self.path).path != "/api/control":
+            url = urlparse(self.path)
+            if not self._gate(url, {}):
+                return None
+            if url.path != "/api/control":
                 return self._send(404, b"not found", "text/plain")
             if not secrets.compare_digest(self.headers.get("X-Control-Token") or "", token):
                 return self._json({"error": "bad token"}, 403)
@@ -280,13 +336,52 @@ def make_handler(api: Api, token: str, allowed_hosts: set[str]):
     return Handler
 
 
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+def lan_ip() -> str:
+    """This machine's address on the local network (no packet is sent)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+    except OSError:
+        return socket.gethostbyname(socket.gethostname())
+    finally:
+        s.close()
+
+
+def dashboard_key(cfg: Config) -> str:
+    """Access key for network mode: $WXBOT_DASHBOARD_KEY, else one generated once and kept next to the DB."""
+    env = os.environ.get("WXBOT_DASHBOARD_KEY", "").strip()
+    if env:
+        return env
+    path = Path(cfg.bot.db_path).parent / "dashboard.key"
+    if path.exists():
+        key = path.read_text().strip()
+        if len(key) >= 16:
+            return key
+    path.parent.mkdir(parents=True, exist_ok=True)
+    key = secrets.token_urlsafe(18)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(key + "\n")
+    return key
+
+
 def serve(cfg: Config) -> None:
     api = Api(cfg)
     token = secrets.token_urlsafe(24)
     host, port = cfg.dashboard.host, cfg.dashboard.port
-    allowed = set()
-    if host in ("127.0.0.1", "localhost"):
-        allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
-    httpd = ThreadingHTTPServer((host, port), make_handler(api, token, allowed))
-    print(f"Dashboard: http://{'localhost' if host == '127.0.0.1' else host}:{port}  (mode: {cfg.bot.mode})")
+    if host in LOOPBACK:
+        allowed = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+        httpd = ThreadingHTTPServer((host, port), make_handler(api, token, allowed))
+        print(f"Dashboard: http://localhost:{port}  (mode: {cfg.bot.mode})")
+    else:
+        key = dashboard_key(cfg)
+        httpd = ThreadingHTTPServer((host, port), make_handler(api, token, set(), access_key=key))
+        addr = lan_ip() if host in ("0.0.0.0", "") else host
+        print(f"Dashboard on your network (mode: {cfg.bot.mode}). Open this on your phone, same Wi-Fi:")
+        print(f"    http://{addr}:{port}/?key={key}")
+        print("Keep that link private: it can pause trading. Delete dashboard.key next to the database to revoke it.")
     httpd.serve_forever()

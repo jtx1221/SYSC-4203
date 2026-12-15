@@ -26,6 +26,9 @@ def _logging(path: str | None, verbose: bool) -> None:
 def cmd_run(args, cfg) -> None:
     from .bot import Bot
 
+    if args.lan:
+        cfg.dashboard.host = "0.0.0.0"
+        args.dashboard = True
     if args.dashboard:
         from .dashboard.server import serve
 
@@ -58,6 +61,8 @@ def cmd_scan(args, cfg) -> None:
 def cmd_dashboard(args, cfg) -> None:
     from .dashboard.server import serve
 
+    if args.lan:
+        cfg.dashboard.host = "0.0.0.0"
     serve(cfg)
 
 
@@ -115,9 +120,11 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("run", help="run the trading loop")
     p.add_argument("--dashboard", action="store_true", help="also serve the dashboard")
     p.add_argument("--once", action="store_true", help="run a single cycle and exit")
+    p.add_argument("--lan", action="store_true", help="serve the dashboard to your phone on the same Wi-Fi (key-protected)")
     p = sub.add_parser("scan", help="price all markets once and print opportunities (no trading)")
     p.add_argument("--top", type=int, default=25)
-    sub.add_parser("dashboard", help="serve the dashboard only")
+    p = sub.add_parser("dashboard", help="serve the dashboard only")
+    p.add_argument("--lan", action="store_true", help="serve to your phone on the same Wi-Fi (key-protected)")
     p = sub.add_parser("verify", help="check the rule engine against recently resolved markets")
     p.add_argument("--days", type=int, default=10)
     sub.add_parser("live-check", help="check live-trading prerequisites (no orders)")

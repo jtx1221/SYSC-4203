@@ -90,7 +90,25 @@ Open `http://localhost:8050`. It shows:
 * open positions, including provisional W/L once the day's result is known but not yet paid;
 * live opportunities, closed positions, recent trades, errors, and markets the bot refused.
 
-The **Pause trading** button stops new orders; settlement and tracking continue. The dashboard binds to localhost only, and its control action needs a per-session token.
+The **Pause trading** button stops new orders; settlement and tracking continue. By default the dashboard listens on this computer only, and its control action needs a per-session token.
+
+### On your phone (e.g. Samsung Galaxy S24 Ultra)
+
+The dashboard has a phone layout:
+* positions, opportunities and trades as cards, first 6 shown with "Show all";
+* a bottom tab bar to jump between sections;
+* tap or drag on the equity chart to read values;
+* light and dark themes follow the phone.
+
+To open it on a phone on the same Wi-Fi as the computer running the bot:
+
+```bash
+python -m wxbot run --lan          # bot + dashboard, reachable from your Wi-Fi
+```
+
+It prints a link like `http://192.168.1.20:8050/?key=…`. Send it to your phone and open it in Chrome. The phone remembers the key for 90 days, and the key is removed from the address bar. In Chrome's menu, **Add to Home screen** gives you an app-style icon.
+
+Network mode is locked behind that key, because the dashboard can pause trading. Without the key, every page and data request is refused. Keep the link private. Delete `dashboard.key` next to the database to revoke it (a new key is made on the next start), or set your own with `WXBOT_DASHBOARD_KEY`. Plain HTTP on your home Wi-Fi is fine. Don't expose the port to the internet. To check in from outside the house, use a private VPN such as [Tailscale](https://tailscale.com) on the computer and the phone, and open the same link with the computer's Tailscale address.
 
 ## Live trading (real money)
 

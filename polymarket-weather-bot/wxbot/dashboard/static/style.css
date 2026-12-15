@@ -165,3 +165,74 @@ footer { color: var(--text-secondary); font-size: 12px; margin-top: 18px; }
   .hero-row, .grid2 { grid-template-columns: 1fr; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.m-only, .more-btn, .tabbar { display: none; }
+
+/* touch: vertical swipes scroll the page, horizontal drags scrub the chart */
+.chart svg { touch-action: pan-y; }
+button, .bar-hit { -webkit-tap-highlight-color: transparent; }
+
+/* phones (e.g. Galaxy S24 Ultra: 412 CSS px wide) */
+@media (max-width: 700px) {
+  .viz-root { padding: 12px 12px 28px; }
+  .top { gap: 10px; margin-bottom: 12px; }
+  .brand h1 { font-size: 18px; }
+  .brand .sub { font-size: 12px; }
+  .status { width: 100%; gap: 8px; }
+  .hb { flex: 1; min-width: 0; font-size: 12px; }
+  #hb-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .btn { min-height: 40px; padding: 8px 14px; font-size: 14px; }
+  .alert { font-size: 13px; }
+
+  .hero-row { gap: 10px; margin-bottom: 12px; }
+  .hero-value { font-size: 40px; }
+  .tiles { gap: 8px; }
+  .tile { padding: 10px 12px; border-radius: 10px; }
+  .tile .value { font-size: 19px; }
+  .tile .label { font-size: 12px; }
+  .tile .foot { font-size: 11px; }
+
+  .filters { margin: 0 0 10px; }
+  .filters .label { display: none; }
+  .seg { display: flex; flex: 1; }
+  .seg button { flex: 1; min-height: 40px; font-size: 14px; }
+
+  .card { padding: 12px; border-radius: 10px; }
+  section.card, .grid2 { margin-bottom: 12px; }
+  .grid2 { gap: 12px; }
+  .card .hint { font-size: 12px; }
+  .link { padding: 8px 0 8px 12px; font-size: 13px; }
+  details summary { padding: 6px 0; }
+
+  /* tables become cards: market as the heading, then label/value cells three to a row */
+  table.cards, table.cards tbody { display: block; }
+  table.cards thead { display: none; }
+  table.cards tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 10px; padding: 12px 2px; border-bottom: 1px solid var(--grid); }
+  table.cards tr:last-child { border-bottom: 0; }
+  table.cards td { display: block; padding: 0; border: 0; white-space: normal; text-align: left; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+  table.cards td.num { text-align: left; }
+  table.cards td::before { content: attr(data-label); display: block; font-size: 11px; color: var(--text-secondary); margin-bottom: 1px; }
+  table.cards td.title { grid-column: 1 / -1; font-weight: 650; font-size: 15px; }
+  table.cards td.title::before, table.cards tr.empty-row td::before { display: none; }
+  table.cards td.wrap { grid-column: 1 / -1; min-width: 0; }
+  table.cards td.minor { display: none; }
+  table.cards tr:hover td { background: none; }
+  table.cards tr.empty-row { display: block; }
+  table.cards tr.empty-row td { text-align: center; }
+  table.cards .m-only { display: inline; font-weight: 500; color: var(--text-secondary); }
+  table.cards.collapsed tbody tr:nth-child(n+7) { display: none; }
+  .more-btn { display: block; width: 100%; margin-top: 8px; }
+
+  /* bottom tab bar: jump between sections with a thumb */
+  .viz-root { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  section[id], header[id] { scroll-margin-top: 8px; }
+  .tabbar {
+    display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    background: var(--surface-1); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom);
+  }
+  .tabbar a {
+    display: flex; align-items: center; justify-content: center; min-height: 54px; font-size: 13px; font-weight: 600;
+    color: var(--text-secondary); text-decoration: none; -webkit-tap-highlight-color: transparent;
+  }
+  .tabbar a:active { color: var(--text-primary); background: var(--hover); }
+}

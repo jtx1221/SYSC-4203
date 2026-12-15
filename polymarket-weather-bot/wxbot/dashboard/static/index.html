@@ -4,6 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="control-token" content="__CONTROL_TOKEN__">
+  <meta name="theme-color" content="#f9f9f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="icon" type="image/png" href="/static/icon-192.png">
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
   <title>wxbot · Polymarket weather</title>
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/app.js" defer></script>
@@ -11,7 +17,7 @@
 <body>
 <div class="viz-root">
 <div class="wrap">
-  <header class="top">
+  <header class="top" id="overview">
     <div class="brand">
       <h1>wxbot</h1>
       <div class="sub">Polymarket daily-temperature markets · forecast models vs. the crowd</div>
@@ -66,18 +72,18 @@
     </div>
   </section>
 
-  <section class="card">
+  <section class="card" id="positions">
     <div class="card-head"><h2>Open positions <span class="muted" id="open-count"></span></h2></div>
     <div class="table-wrap"><table id="open-table"></table></div>
   </section>
 
-  <section class="card">
+  <section class="card" id="ideas">
     <div class="card-head"><h2>Opportunities right now</h2></div>
     <p class="hint">Model probability vs. best ask after the taker fee. "Fair" blends the model with the market mid (conservative). Candidates are bought only if risk limits allow.</p>
     <div class="table-wrap"><table id="signals-table"></table></div>
   </section>
 
-  <section class="grid2">
+  <section class="grid2" id="activity">
     <div class="card">
       <div class="card-head"><h2>Closed positions</h2></div>
       <div class="table-wrap"><table id="closed-table"></table></div>
@@ -94,6 +100,13 @@
       <div id="health"></div>
     </details>
   </section>
+
+  <nav class="tabbar" aria-label="Sections">
+    <a href="#overview">Overview</a>
+    <a href="#positions">Positions</a>
+    <a href="#ideas">Opportunities</a>
+    <a href="#activity">Trades</a>
+  </nav>
 
   <footer>Updates every 10 seconds. Paper mode simulates fills against live Polymarket order books. Nothing here is financial advice.</footer>
 </div>
