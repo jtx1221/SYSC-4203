@@ -101,7 +101,9 @@ class OpenMeteo:
         except HttpError as exc:
             if exc.status == 429:
                 now = datetime.now(UTC)
-                if "Daily" in exc.body or "daily" in exc.body:
+                if exc.retry_after is not None:
+                    until = now + timedelta(seconds=min(exc.retry_after, 86400) + 60)
+                elif "daily" in exc.body.lower():
                     until = (now + timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0)
                 else:
                     until = now + timedelta(minutes=30)

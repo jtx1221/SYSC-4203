@@ -239,3 +239,37 @@ def test_books_batch_failure_falls_back_to_single_requests():
     assert set(out) == {"a", "b"}
     assert http.gets == ["a", "bad", "b"]
     assert out["a"].best_bid == 0.45 and out["a"].best_ask == 0.50
+
+
+def test_http_never_sleeps_on_retry_after():
+    from wxbot.http import make_session
+
+    retry = make_session().get_adapter("https://example.com").max_retries
+    assert retry.respect_retry_after_header is False
+    assert 429 not in (retry.status_forcelist or ())
+
+
+def test_open_meteo_429_uses_retry_after_and_blocks_further_calls():
+    from datetime import UTC, datetime, timedelta
+
+    import pytest
+
+    from wxbot.forecast import OpenMeteo, RateLimited
+    from wxbot.http import HttpError
+
+    class Http:
+        calls = 0
+
+        def get_json(self, url, params=None):
+            Http.calls += 1
+            raise HttpError(url, 429, '{"reason":"Daily API request limit exceeded"}', retry_after=13609)
+
+    om = OpenMeteo(Http(), None)
+    om.gate.min_interval_s = 0
+    with pytest.raises(RateLimited):
+        om.ensemble(40.0, -73.0, ["gfs_seamless"])
+    until = om.blocked_until["ensemble"]
+    assert timedelta(seconds=13609) <= until - datetime.now(UTC) <= timedelta(seconds=13609 + 120)
+    with pytest.raises(RateLimited):
+        om.ensemble(40.0, -73.0, ["gfs_seamless"])
+    assert Http.calls == 1  # second call refused locally, no request sent

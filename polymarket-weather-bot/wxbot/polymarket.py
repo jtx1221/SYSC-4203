@@ -112,6 +112,9 @@ class Polymarket:
             try:
                 data = self.http.post_json(f"{CLOB}/books", [{"token_id": t} for t in chunk])
             except HttpError as exc:
+                if exc.status == 429:
+                    log.warning("CLOB rate limit hit; skipping %d books this cycle", len(chunk))
+                    continue
                 # one bad token must not blind the bot to every other book: retry one by one
                 log.warning("batch book request failed (%s); retrying individually", exc.status)
                 data = []

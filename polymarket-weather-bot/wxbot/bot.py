@@ -225,6 +225,8 @@ class Bot:
     def refresh_forecasts(self, icaos: list[str]) -> None:
         mc = self.cfg.model
         now = datetime.now(UTC)
+        t0 = time.time()
+        n_det = n_ens = 0
         for icao in icaos:
             st = self.stations[icao]
             det = self.det.get(icao)
@@ -232,6 +234,7 @@ class Bot:
                 try:
                     fs = self.om.deterministic(st.lat, st.lon, mc.deterministic_models, past_days=mc.bias_days + 1)
                     self.det[icao] = fs
+                    n_det += 1
                     st.tz = ZoneInfo(fs.timezone)
                     self.climate.pop(icao, None)  # recompute with new model history
                 except RateLimited as exc:
@@ -243,10 +246,13 @@ class Bot:
                 if ens is None or now - ens.fetched_at > timedelta(minutes=mc.ensemble_refresh_minutes):
                     try:
                         self.ens[icao] = self.om.ensemble(st.lat, st.lon, mc.ensemble_models)
+                        n_ens += 1
                     except RateLimited as exc:
                         self.notes["open-meteo-ensemble"] = str(exc)
                     except Exception as exc:  # noqa: BLE001
                         self.store.error(f"ensemble {icao}", repr(exc))
+        if n_det or n_ens:
+            log.info("forecasts refreshed: %d deterministic, %d ensemble (%.0fs)", n_det, n_ens, time.time() - t0)
 
     def refresh_obs(self, icaos: list[str], now: datetime) -> None:
         hist_hours = 24 * (self.cfg.model.bias_days + 2)
@@ -262,11 +268,16 @@ class Bot:
         for group, hours in ((need_hist, hist_hours), (need_full, 30), (rest, 3)):
             if not group:
                 continue
+            t0 = time.time()
+            if hours == hist_hours:
+                log.info("loading %d days of METAR history for %d stations...", hours // 24, len(group))
             try:
                 fresh = self.metar.fetch(group, hours, now)
             except Exception as exc:  # noqa: BLE001
                 self.store.error("metar", repr(exc))
                 continue
+            if hours == hist_hours:
+                log.info("METAR history loaded (%.0fs)", time.time() - t0)
             cutoff = now - timedelta(hours=hours)
             for icao in group:
                 old = self.obs.get(icao, [])
