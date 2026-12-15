@@ -1,0 +1,27 @@
+# systemd unit for wxbot. deploy/install_pi.sh fills in @USER@ and @APP_DIR@ and installs the
+# result as /etc/systemd/system/wxbot.service. Change this template and re-run the script rather
+# than editing the copy in /etc.
+[Unit]
+Description=wxbot: Polymarket weather-market bot (paper trading unless configured otherwise) with dashboard
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@APP_DIR@
+# --lan serves the dashboard to your home network behind an access key. Never port-forward it;
+# use Tailscale (or similar) to reach it from outside the house.
+ExecStart=@APP_DIR@/.venv/bin/python -m wxbot run --lan
+# Optional secrets, one NAME=value per line (e.g. OPEN_METEO_API_KEY). Keep the file owned by root
+# with mode 600. The leading "-" means the service starts fine without it.
+EnvironmentFile=-/etc/wxbot.env
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

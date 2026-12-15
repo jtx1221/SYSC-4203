@@ -303,3 +303,66 @@ def test_buy_never_walks_more_than_max_walk_above_best_ask():
     assert opp is not None
     assert [p for p, _ in opp.levels] == [0.20, 0.22, 0.23]  # 0.30 is more than 3c above the best ask
     assert opp.limit_price == 0.23
+
+
+def test_clock_check_takes_the_smallest_reading_and_handles_bad_headers():
+    from email.utils import format_datetime
+    from datetime import UTC, datetime
+
+    from wxbot.http import ClockCheck
+
+    c = ClockCheck()
+    assert c.skew() is None
+    c.observe(None)
+    c.observe("not a date")
+    c.observe("")
+    assert c.skew() is None
+    t = datetime(2026, 12, 15, 12, 0, 0, tzinfo=UTC)
+    hdr = format_datetime(t, usegmt=True)
+    c.observe(hdr, local_ts=t.timestamp() + 4.0)  # slow response: 4 s of latency
+    c.observe(hdr, "30", local_ts=t.timestamp() + 31.0)  # cached 30 s ago, 1 s latency
+    c.observe(hdr, "bad", local_ts=t.timestamp() + 2.0)  # unparsable Age counts as 0
+    assert c.skew() == 1.0
+    c.observe(hdr, local_ts=t.timestamp() - 300)  # this machine is 5 min slow
+    assert c.skew() == -300.0
+
+
+def test_log_file_rotates(tmp_path):
+    import logging
+
+    from wxbot.__main__ import _logging
+
+    root = logging.getLogger()
+    saved = root.handlers[:]
+    root.handlers.clear()
+    try:
+        _logging(str(tmp_path / "logs" / "wxbot.log"), verbose=False)
+        files = [h for h in root.handlers if isinstance(h, logging.handlers.RotatingFileHandler)]
+        assert len(files) == 1 and files[0].maxBytes == 5_000_000 and files[0].backupCount == 3
+    finally:
+        for h in root.handlers:
+            h.close()
+        root.handlers[:] = saved
+
+
+def test_clock_check_forgets_readings_after_the_clock_is_stepped(monkeypatch):
+    """Pi boots 5 min slow, NTP steps it right: the stale 'slow' readings must not linger."""
+    from email.utils import format_datetime
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    import wxbot.http as http_mod
+
+    true_now = datetime(2026, 12, 15, 12, 0, 0, tzinfo=UTC).timestamp()
+    clock = {"wall": true_now - 300, "mono": 1000.0}
+    monkeypatch.setattr(http_mod, "time", SimpleNamespace(time=lambda: clock["wall"], monotonic=lambda: clock["mono"]))
+    c = http_mod.ClockCheck()
+    for i in range(5):
+        hdr = format_datetime(datetime.fromtimestamp(true_now + i, UTC), usegmt=True)
+        c.observe(hdr)
+        clock["wall"] += 1
+        clock["mono"] += 1
+    assert c.skew() == -300.0
+    clock["wall"] += 300  # NTP steps the wall clock; monotonic time does not jump
+    c.observe(format_datetime(datetime.fromtimestamp(clock["wall"], UTC), usegmt=True))
+    assert c.skew() == 0.0

@@ -110,6 +110,39 @@ It prints a link like `http://192.168.1.20:8050/?key=…`. Send it to your phone
 
 Network mode is locked behind that key, because the dashboard can pause trading. Without the key, every page and data request is refused. Keep the link private. Delete `dashboard.key` next to the database to revoke it (a new key is made on the next start), or set your own with `WXBOT_DASHBOARD_KEY`. Plain HTTP on your home Wi-Fi is fine. Don't expose the port to the internet. To check in from outside the house, use a private VPN such as [Tailscale](https://tailscale.com) on the computer and the phone, and open the same link with the computer's Tailscale address.
 
+## Run it 24/7 on a Raspberry Pi
+
+A Pi 4 or Pi 5 runs it easily (the bot uses about 150 MB of memory). A Pi 3 works too. The bot needs Python 3.11 or newer, so use **Raspberry Pi OS Bookworm (64-bit)** or newer. Then, as your normal user (not root):
+
+```bash
+git clone -b claude/relaxed-brahmagupta-szqmiw https://github.com/jtx1221/SYSC-4203.git
+cd SYSC-4203/polymarket-weather-bot
+bash deploy/install_pi.sh
+```
+
+The script:
+1. checks Python and creates a virtual environment in `.venv`;
+2. installs the packages and runs the full test suite, stopping if any test fails;
+3. turns on network time if it is off;
+4. installs `deploy/wxbot.service` as a systemd service. The service starts at boot, restarts after a crash, and runs `python -m wxbot run --lan` in paper mode;
+5. waits until the dashboard answers, then prints the link with its access key.
+
+Open that link on your phone, then use **Add to Home screen**. In your router, reserve a fixed IP address for the Pi so the link keeps working.
+
+```bash
+systemctl status wxbot                  # is it running?
+journalctl -u wxbot -f                  # live log
+sudo systemctl restart wxbot            # after editing config.toml
+git pull && bash deploy/install_pi.sh   # update: re-runs the tests, then restarts
+sudo systemctl disable --now wxbot      # stop it, and don't start at boot
+```
+
+* **Clock.** A Pi has no clock battery. After a power cut it starts with the wrong time until it reaches a time server. The bot compares its clock with the API servers' clocks on every request. It does not trade while they differ by more than 2 minutes, and the dashboard says why.
+* **Storage.** The database and log live in `data/`. The log rotates (3 files of 5 MB). A good SD card is fine; an SSD is better.
+* **Secrets.** Never put keys in the repo or in `config.toml`. If you add any (an Open-Meteo key, or later live-trading keys), put them in `/etc/wxbot.env` as `NAME=value` lines, owned by root with `chmod 600`, then restart. Live mode also needs `.venv/bin/pip install -r requirements-live.txt` and the checks below.
+* **Outside the house.** Don't port-forward the dashboard. Install Tailscale on the Pi and the phone instead.
+* **Weather-API quota.** The free Open-Meteo quota is per IP address, so a backtest run at home shares it with the bot. If the dashboard shows the rate-limit warning, it resets at 00:00 UTC.
+
 ## Live trading (real money)
 
 Check that Polymarket is legal and available where you live. The bot asks Polymarket's geoblock endpoint before trading and **refuses if you are blocked or the check fails**. Do not try to get around it.
@@ -132,7 +165,7 @@ Forecasts come from Open-Meteo's free API, which is limited to about 10,000 call
 pip install pytest && python -m pytest -q
 ```
 
-The suite has 88 tests. They cover:
+The suite has 96 tests. They cover:
 * every worked rounding example in the market rules, plus an exhaustive check against exact fractions;
 * METAR parsing edge cases: SPECI, unlabeled reports, DST days, corrections, the real corrupted Chicago report;
 * model behaviour: bias, observed lock-in, end-of-day certainty;
@@ -146,7 +179,9 @@ The suite has 88 tests. They cover:
 * live accounting of won-but-unredeemed positions;
 * the backtest's no-hindsight rules (forecast-run age, price timing) and a synthetic replay;
 * the learned model/market weight;
-* the HTTP layer never sleeping for a server's hours-long `Retry-After`.
+* the HTTP layer never sleeping for a server's hours-long `Retry-After`;
+* the clock guard: no trading on a wrong system clock, and trading resumes as soon as NTP fixes it;
+* log rotation.
 
 ## Layout
 
@@ -162,4 +197,5 @@ wxbot/db.py          SQLite ledger (trades, positions, equity, predictions)
 wxbot/verify.py      replay resolved markets vs. official results
 wxbot/backtest.py    walk-forward backtest: model vs market, simulated P&L, no hindsight
 wxbot/dashboard/     local web dashboard
+deploy/              Raspberry Pi installer and systemd service
 ```

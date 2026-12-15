@@ -33,6 +33,8 @@ from .strategy import (
 log = logging.getLogger(__name__)
 
 LEAD_CLASSES = ((0.0, 6.0), (6.0, 30.0), (30.0, 200.0))
+# Trading stops while this machine's clock is further than this from the API servers' clocks.
+MAX_CLOCK_SKEW_S = 120.0
 
 
 @dataclass
@@ -77,6 +79,7 @@ class Bot:
         self.calib: dict[tuple[float, float], float] = {}
         self.calib_ts = 0.0
         self.notes: dict[str, str] = {}
+        self._clock_warned = 0.0
         self.new_predictions: dict[str, int] = {}
         self.history_batch = 8  # stale stations whose 12-day METAR history is reloaded per cycle
         self.unredeemed_usd = 0.0  # live: winnings of resolved markets still held as tokens
@@ -156,6 +159,25 @@ class Bot:
                 changed.append(icao)
         return changed
 
+    def clock_ok(self) -> bool:
+        """False while the system clock is off (e.g. a Raspberry Pi before NTP has synced).
+
+        The model reads "how much of the local day is left" from the clock, so a wrong clock means
+        wrong probabilities; nothing is bought, sold or settled until it agrees with the servers.
+        """
+        skew = self.http.clock.skew()
+        if skew is None or abs(skew) <= MAX_CLOCK_SKEW_S:
+            self.notes.pop("clock", None)
+            return True
+        msg = (f"system clock is {abs(skew):.0f}s {'ahead of' if skew > 0 else 'behind'} the servers; "
+               "trading paused until it is corrected (check NTP / timedatectl)")
+        self.notes["clock"] = msg
+        if time.time() - self._clock_warned > 600:
+            self._clock_warned = time.time()
+            log.warning(msg)
+            self.store.error("clock", msg)
+        return False
+
     def fast_cycle(self, stations: list[str]) -> None:
         now = datetime.now(UTC)
         evs = [ev for ev in self.active if ev.station in set(stations)]
@@ -170,7 +192,7 @@ class Bot:
         tokens += [p["token_id"] for p in self.store.open_positions(self.mode) if p["event_id"] in ids]
         books = self.pm.books(tokens) if tokens else {}
         rows = self.build_signals(evs, preds, books)
-        if not self.dry_run:
+        if not self.dry_run and self.clock_ok():
             self.manage_exits(preds, books)
             self.enter_trades(evs, preds, books)
         self.store.replace_signals_for([ev.event_id for ev in evs], rows)
@@ -205,7 +227,7 @@ class Bot:
         books = self.pm.books(tokens) if tokens else {}
 
         signal_rows = self.build_signals(active, preds, books)
-        if not self.dry_run:
+        if not self.dry_run and self.clock_ok():
             if self.mode == "live":
                 self.unredeemed_usd = self._unredeemed_value()
             if self.store.equity_baseline(self.mode, 0) is None:
@@ -217,6 +239,7 @@ class Bot:
             if self.mode == "live":
                 self.reconcile_live()
         self.store.replace_signals(signal_rows)
+        skew = self.http.clock.skew()
         stats = {
             "ts": time.time(),
             "mode": self.mode,
@@ -231,6 +254,7 @@ class Bot:
             "forecast_blocked_until": (self.om.blocked_until.get("forecast").isoformat() if self.om.blocked_until.get("forecast") else None),
             "calibration": {f"{lo:g}-{hi:g}h": round(v, 3) for (lo, hi), v in self.calib.items()},
             "blend": self.blend_info,
+            "clock_skew_s": None if skew is None else round(skew, 1),
             "notes": dict(list(self.notes.items())[-20:]),
         }
         self.store.set("heartbeat", stats)

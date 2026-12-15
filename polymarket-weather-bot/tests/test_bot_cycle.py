@@ -1,6 +1,7 @@
 """Full bot cycle with fake network clients: discover -> price -> trade -> mark -> settle."""
 import copy
 from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -164,6 +165,23 @@ def test_pause_blocks_new_trades(bot):
     bot.store.set("paused", True)
     bot.cycle()
     assert bot.store.open_positions("paper") == []
+
+
+def test_wrong_system_clock_blocks_trading_until_it_is_fixed(bot):
+    """A Raspberry Pi boots with a stale clock until NTP syncs: no trading on a wrong clock."""
+    now = datetime.now(UTC)
+    stale = format_datetime(now - timedelta(minutes=10), usegmt=True)  # servers say: 10 min earlier
+    bot.http.clock.observe(stale, local_ts=now.timestamp())
+    stats = bot.cycle()
+    assert bot.store.open_positions("paper") == []
+    assert stats["clock_skew_s"] == pytest.approx(600, abs=2)
+    assert "clock" in bot.notes
+    assert bot.store.con.execute("SELECT COUNT(*) AS n FROM errors WHERE source='clock'").fetchone()["n"] == 1
+    # once a correct reading arrives the smallest (best) estimate wins and trading resumes
+    bot.http.clock.observe(format_datetime(datetime.now(UTC), usegmt=True))
+    bot.cycle()
+    assert bot.store.open_positions("paper")
+    assert "clock" not in bot.notes
 
 
 def test_live_mode_refuses_without_confirmation(tmp_path):

@@ -435,6 +435,7 @@
     if (s.halted_today) alerts.push("Daily loss limit reached: no new trades until 00:00 UTC.");
     if (stale && s.heartbeat_ts) alerts.push("The bot has not completed a cycle recently. Check the terminal running it.");
     const hbd = s.heartbeat || {};
+    if (hbd.clock_skew_s != null && Math.abs(hbd.clock_skew_s) > 120) alerts.push("This computer's clock is " + Math.round(Math.abs(hbd.clock_skew_s)) + "s " + (hbd.clock_skew_s > 0 ? "fast" : "slow") + ": trading is paused until it syncs (check NTP).");
     if (hbd.forecast_blocked_until) alerts.push("Weather API rate limit reached: forecasts paused until " + new Date(hbd.forecast_blocked_until).toLocaleTimeString() + ". No forecast-based trades until then.");
     $("alert").hidden = !alerts.length;
     $("alert-text").textContent = alerts.join("  ");
