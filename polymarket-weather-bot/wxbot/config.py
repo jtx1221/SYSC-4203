@@ -61,7 +61,10 @@ class ModelConfig:
 
 @dataclass
 class StrategyConfig:
-    model_weight: float = 0.70               # blend: p = w*model + (1-w)*market_mid (starting value)
+    trade_model_edges: bool = False          # False = trade only outcomes official reports have already decided
+                                             #     ("locked"); the model's own forecasts are still priced and scored.
+                                             #     The backtest on real prices found the market more accurate than the model.
+    model_weight: float = 0.30               # blend: p = w*model + (1-w)*market_mid (starting value; backtest best 0.0-0.3)
     learn_blend: bool = True                 # re-fit model_weight from resolved events (model vs market Brier)
     blend_prior_events: float = 60.0         # pseudo-events holding the weight at model_weight until data accrues
     min_edge: float = 0.05                   # min (prob - price - fee) per share
@@ -70,6 +73,8 @@ class StrategyConfig:
     max_price: float = 0.95                  # never buy above this unless locked
     max_spread_for_blend: float = 0.12       # ignore market mid when spread is wider
     max_walk: float = 0.03                   # never pay more than best ask + this (thin books: deeper asks are often informed)
+    trade_days_ahead: int = 0                # 0 = trade only markets for the station's local today (tomorrow's are priced, not
+                                             #     traded: the backtest found the market beats the model the evening before)
     locked_min_edge: float = 0.01            # outcomes already decided by observations
     locked_max_price: float = 0.995
     exit_enabled: bool = True

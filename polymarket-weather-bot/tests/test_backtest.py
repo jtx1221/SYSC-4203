@@ -87,7 +87,7 @@ def _event(day):
                      "KLGA", day, markets, closed=True)
 
 
-def test_synthetic_replay_scores_and_trades_without_future_data():
+def _replay(prices: dict[str, float]) -> tuple[BacktestResult, Config]:
     day = date(2026, 12, 10)
     ev = _event(day)
     assert ev.winner_index() == 5
@@ -118,14 +118,23 @@ def test_synthetic_replay_scores_and_trades_without_future_data():
         series = [Series(f"det:m{k}", f"m{k}", "det", grid, np.array([model_temp(ts, b) for ts in grid]))
                   for k, b in enumerate((-0.3, 0.0, 0.2, 0.4))]
         fsets[n] = ForecastSet(datetime.now(UTC), "America/New_York", series)
-    # market mis-prices: puts 60% on 60-61 and only 10% on the true 58-59 bucket
-    prices = {f"y{i}": 0.03 for i in range(11)}
-    prices["y5"] = 0.10
-    prices["y6"] = 0.60
     hist = {tok: [(int((start + timedelta(hours=h)).timestamp()), p) for h in range(14 * 24)] for tok, p in prices.items()}
     cfg = Config()
     res = BacktestResult(1)
     simulate_event(ev, TZ, obs, fsets, hist, cfg, half_spread=0.02, bankroll=1000.0, result=res)
+    return res, cfg
+
+
+def _mispriced() -> dict[str, float]:
+    # market mis-prices: puts 60% on 60-61 and only 10% on the true 58-59 bucket
+    prices = {f"y{i}": 0.03 for i in range(11)}
+    prices["y5"] = 0.10
+    prices["y6"] = 0.60
+    return prices
+
+
+def test_synthetic_replay_scores_and_trades_without_future_data():
+    res, cfg = _replay(_mispriced())
     assert len(res.records) == 4  # all four decision times priced
     assert all(r.market is not None for r in res.records)
     for r in res.records:
@@ -135,3 +144,14 @@ def test_synthetic_replay_scores_and_trades_without_future_data():
     for t in res.trades:
         assert t.cost <= cfg.risk.max_trade_usd + 1e-6
     assert sum(t.cost for t in res.trades if t.decision == "day of 12:00") <= cfg.risk.max_event_frac * 1000 + 1e-6
+
+
+def test_thin_books_are_neither_scored_nor_traded():
+    """An empty book's midpoint (e.g. 50c on a dead bucket) is not a price anyone could trade at."""
+    prices = _mispriced()
+    prices["y9"] = 0.50  # bid ~0, ask ~1: bucket prices now add up to $1.44
+    res, _ = _replay(prices)
+    assert len(res.records) == 4
+    assert all(r.market is None for r in res.records)
+    assert res.trades == []
+    assert sum(v for k, v in res.skipped.items() if k.startswith("thin order books")) == 4

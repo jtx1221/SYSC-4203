@@ -60,6 +60,11 @@ DECISIONS: tuple[tuple[str, int, int], ...] = (
 RUN_AVAILABLE_AFTER_H = 6.0  # a model run is public a few hours after its start time
 OBS_DELAY = timedelta(minutes=10)  # a METAR reaches the API a few minutes after observation
 MAX_PRICE_AGE = timedelta(hours=3)
+# Polymarket's price history is the order-book midpoint. A bucket with no real quotes (bid ~0c,
+# ask far above) has a meaningless midpoint, e.g. 50c on a bucket that is already dead. Such
+# prices make the market look wrong and fake fills look profitable, so a decision counts only
+# when the event's bucket prices add up to about $1, as healthy books do.
+HEALTHY_PRICE_SUM = (0.95, 1.10)
 METAR_ARCHIVE_DAYS = 15
 
 _PREV_KEY = re.compile(r"^temperature_2m_previous_day(\d+)(?:_([a-z0-9_]+))?$")
@@ -299,12 +304,15 @@ def simulate_event(
             continue
         prices = [price_at(histories.get(m.yes_token, []), t) for m in ev.markets]
         market = None
-        if all(p is not None for p in prices) and sum(prices) > 0:
-            s = sum(prices)
-            market = [p / s for p in prices]
+        total = sum(prices) if all(p is not None for p in prices) else None
+        if total is not None and HEALTHY_PRICE_SUM[0] <= total <= HEALTHY_PRICE_SUM[1]:
+            market = [p / total for p in prices]
         result.records.append(DecisionRecord(ev.event_id, label, winner, [float(x) for x in pred.probs], market))
-        if any(p is None for p in prices):
+        if total is None:
             result.skip("missing market price (no trading simulated)")
+            continue
+        if market is None:
+            result.skip("thin order books: prices don't add up to ~$1 (not scored, no trading)")
             continue
         books = synthetic_books(live_ev, prices, half_spread, depth_shares=10_000)
         opps, _ = find_opportunities(live_ev, pred, books, cfg.strategy)

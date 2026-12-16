@@ -38,7 +38,7 @@ def test_parse_book_sorts_best_first():
 
 
 def test_buy_requires_edge_after_fee_and_blend():
-    cfg = StrategyConfig()
+    cfg = StrategyConfig(model_weight=0.70)  # expected values below are worked out for a 0.7 blend
     m = mkt()
     # model 60%, market mid 40% (tight) -> fair = .7*.6+.3*.4 = .54 ; ask .45 -> edge .54-.45-fee ≈ .0875
     yes = book("y0", [(0.35, 100)], [(0.45, 50), (0.47, 50), (0.52, 50)])
@@ -54,7 +54,7 @@ def test_buy_requires_edge_after_fee_and_blend():
 
 
 def test_no_mid_shrinks_toward_price():
-    cfg = StrategyConfig()
+    cfg = StrategyConfig(model_weight=0.70)  # expected values below are worked out for a 0.7 blend
     m = mkt()
     yes = book("y0", [], [(0.30, 50)])
     opp, _ = evaluate_buy(m, "YES", 0.40, None, False, yes, cfg)
@@ -65,7 +65,7 @@ def test_no_mid_shrinks_toward_price():
 
 
 def test_price_limits_and_locked_override():
-    cfg = StrategyConfig()
+    cfg = StrategyConfig(model_weight=0.70)  # expected values below are worked out for a 0.7 blend
     m = mkt()
     cheap = book("y0", [], [(0.01, 100)])
     assert evaluate_buy(m, "YES", 0.20, None, False, cheap, cfg)[0] is None  # below min_price
@@ -76,7 +76,7 @@ def test_price_limits_and_locked_override():
 
 
 def test_find_opportunities_respects_reliability_and_dead_buckets():
-    cfg = StrategyConfig()
+    cfg = StrategyConfig(model_weight=0.70)  # expected values below are worked out for a 0.7 blend
     ms = [mkt(0, None, 9), mkt(1, 10, 10), mkt(2, 11, None)]
     ev = EventSpec("e", "s", "t", "X", "high", "C", "ABCD", date(2026, 1, 1), ms)
     probs = np.array([0.0, 0.2, 0.8])
@@ -122,7 +122,7 @@ def test_risk_budget_caps():
 
 
 def test_kelly_stake():
-    cfg = StrategyConfig()
+    cfg = StrategyConfig(model_weight=0.70)  # expected values below are worked out for a 0.7 blend
     m = mkt(fee=0.0)
     opp, _ = evaluate_buy(m, "YES", 0.60, 0.40, False, book("y0", [(0.39, 10)], [(0.41, 100)]), cfg)
     # fair .54, cost .41 -> f = .13/.59 ; quarter Kelly of $1000
@@ -130,7 +130,7 @@ def test_kelly_stake():
 
 
 def test_exit_rules():
-    cfg = StrategyConfig()
+    cfg = StrategyConfig(model_weight=0.70)  # expected values below are worked out for a 0.7 blend
     b = book("y0", [(0.70, 10)], [(0.72, 10)])
     assert evaluate_exit("YES", 0.55, 0.60, False, False, b, 0.01, 1, cfg).sell  # bid .70 > fair .60 + .06
     assert not evaluate_exit("YES", 0.70, 0.68, False, False, b, 0.01, 1, cfg).sell
@@ -140,7 +140,7 @@ def test_exit_rules():
 
 def test_paper_broker_and_accounting(tmp_path):
     store = Store(str(tmp_path / "t.db"))
-    cfg = StrategyConfig()
+    cfg = StrategyConfig(model_weight=0.70)  # expected values below are worked out for a 0.7 blend
     m = mkt()
     ev = EventSpec("e1", "s", "Highest temperature in X on January 1?", "X", "high", "C", "ABCD", date(2026, 1, 1), [m])
     opp, _ = evaluate_buy(m, "YES", 0.60, 0.40, False, book("y0", [(0.35, 100)], [(0.45, 50)]), cfg)
@@ -191,7 +191,7 @@ class FakeClient:
 
 
 def test_live_broker_buy_uses_fak_with_price_cap():
-    cfg = StrategyConfig()
+    cfg = StrategyConfig(model_weight=0.70)  # expected values below are worked out for a 0.7 blend
     m = mkt()
     opp, _ = evaluate_buy(m, "YES", 0.60, 0.40, False, book("y0", [(0.35, 100)], [(0.45, 50), (0.47, 50)]), cfg)
     resp = SimpleNamespace(ok=True, order_id="o1", status="matched", making_amount=9.0, taking_amount=20.0)
@@ -206,7 +206,7 @@ def test_live_broker_buy_uses_fak_with_price_cap():
 
 
 def test_live_broker_rejected_order_records_nothing():
-    cfg = StrategyConfig()
+    cfg = StrategyConfig(model_weight=0.70)  # expected values below are worked out for a 0.7 blend
     m = mkt()
     opp, _ = evaluate_buy(m, "YES", 0.60, 0.40, False, book("y0", [(0.35, 100)], [(0.45, 50)]), cfg)
     client = FakeClient(SimpleNamespace(ok=False, code="fak_not_filled", message="no match"))
@@ -296,7 +296,7 @@ def test_fit_blend_weight_learns_who_is_better_and_shrinks():
 def test_buy_never_walks_more_than_max_walk_above_best_ask():
     from wxbot.strategy import evaluate_buy
 
-    cfg = StrategyConfig()
+    cfg = StrategyConfig(model_weight=0.70)  # expected values below are worked out for a 0.7 blend
     m = MarketSpec("m", "c", Bucket(50, 51, "50-51°F"), "y", "n", 0.001, 5, 0.0, 1, True, False, None)
     book = Book("y", [(0.10, 100)], [(0.20, 5), (0.22, 5), (0.23, 5), (0.30, 500)], 0)
     opp, why = evaluate_buy(m, "YES", 0.90, None, False, book, cfg)

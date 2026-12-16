@@ -100,6 +100,9 @@ def bot(tmp_path):
     cfg = Config()
     cfg.bot.db_path = str(tmp_path / "bot.db")
     cfg.bot.max_days_ahead = 1
+    cfg.strategy.trade_days_ahead = 1  # these tests exercise forecast-only trading on tomorrow's market
+    cfg.strategy.trade_model_edges = True  # ...which is off by default
+    cfg.strategy.model_weight = 0.70
     b = Bot(cfg)
     now = datetime.now(UTC)
     # trade tomorrow's NYC high (pure forecast, no observations yet)
@@ -165,6 +168,42 @@ def test_pause_blocks_new_trades(bot):
     bot.store.set("paused", True)
     bot.cycle()
     assert bot.store.open_positions("paper") == []
+
+
+def test_tomorrows_market_is_priced_but_not_traded_by_default(bot):
+    bot.cfg.strategy.trade_days_ahead = 0  # the shipped default
+    stats = bot.cycle()
+    assert stats["events_predicted"] == 1
+    assert bot.store.open_positions("paper") == []
+    acts = {r["action"] for r in bot.store.con.execute("SELECT action FROM signals").fetchall()}
+    assert "watch" in acts and "candidate" not in acts
+    # the same market becomes tradable once it is the station's local day
+    bot.cfg.strategy.trade_days_ahead = 1
+    bot.cycle()
+    assert bot.store.open_positions("paper")
+
+
+def test_model_edges_are_watched_not_traded_by_default(bot):
+    bot.cfg.strategy.trade_model_edges = False  # the shipped default
+    bot.cycle()
+    assert bot.store.open_positions("paper") == []
+    rows = bot.store.con.execute("SELECT action, note FROM signals").fetchall()
+    assert not any(r["action"] == "candidate" for r in rows)
+    assert any(r["action"] == "watch" and r["note"].startswith("model edge, not traded") for r in rows)
+
+
+def test_blend_is_learned_from_same_day_predictions_only(bot):
+    bot.cycle()  # loads the station (time zone) and stores a prediction made the day before
+    ev = bot.pm.ev
+    bot.store.upsert_event(ev, status="resolved")
+    bot.store.con.execute("UPDATE events SET winner_index=5 WHERE event_id=?", (ev.event_id,))
+    bot.store.con.execute("UPDATE predictions SET market=? WHERE event_id=?", ("[" + ",".join(["0.09"] * 11) + "]", ev.event_id))
+    bot.store.con.commit()
+    assert bot.store.blend_samples(0), "the stored prediction is a valid sample"
+    bot.cfg.strategy.trade_days_ahead = 0
+    assert bot.store.blend_samples(0, keep=bot._within_trade_horizon) == []  # made the day before: excluded
+    bot.cfg.strategy.trade_days_ahead = 1
+    assert len(bot.store.blend_samples(0, keep=bot._within_trade_horizon)) == len(bot.store.blend_samples(0))
 
 
 def test_wrong_system_clock_blocks_trading_until_it_is_fixed(bot):

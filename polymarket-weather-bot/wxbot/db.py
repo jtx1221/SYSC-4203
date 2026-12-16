@@ -137,17 +137,21 @@ class Store:
         ).fetchall()
         return [(r["mean"], r["sd"], r["our_value"]) for r in rows]
 
-    def blend_samples(self, since_ts: float) -> list[tuple[str, list[float], list[float], int]]:
+    def blend_samples(self, since_ts: float, keep=None) -> list[tuple[str, list[float], list[float], int]]:
         """(event_id, model probs, normalised market mids, winner) for resolved events, every reliable
-        prediction that had a two-sided market reference on every bucket."""
+        prediction that had a two-sided market reference on every bucket. ``keep(ts, day, station)``
+        can narrow it, e.g. to predictions made on the market's own local day."""
         rows = self.con.execute(
-            """SELECT p.event_id, p.probs, p.market, e.winner_index FROM predictions p JOIN events e ON e.event_id=p.event_id
+            """SELECT p.event_id, p.ts, p.probs, p.market, e.winner_index, e.day, e.station
+               FROM predictions p JOIN events e ON e.event_id=p.event_id
                WHERE e.status='resolved' AND e.winner_index IS NOT NULL AND p.reliable=1 AND p.market IS NOT NULL
                  AND p.ts >= ?""",
             (since_ts,),
         ).fetchall()
         out = []
         for r in rows:
+            if keep is not None and not keep(float(r["ts"]), r["day"], r["station"]):
+                continue
             probs = json.loads(r["probs"])
             mk = json.loads(r["market"] or "null")
             w = int(r["winner_index"])

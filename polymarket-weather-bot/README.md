@@ -1,6 +1,8 @@
 # wxbot: Polymarket daily-temperature trading bot
 
-wxbot trades Polymarket's daily **"Highest/Lowest temperature in <city> on <date>?"** markets: about 45 cities, 11 temperature buckets each, every day. It prices every bucket with an ensemble of weather models, compares that with the live order book, and buys only when the edge clears fees and a conservative margin. A local dashboard shows equity, wins and losses, positions, trades and live opportunities.
+wxbot trades Polymarket's daily **"Highest/Lowest temperature in <city> on <date>?"** markets: about 45 cities, 11 temperature buckets each, every day. It prices every bucket with an ensemble of weather models and compares that with the live order book. A local dashboard shows equity, wins and losses, positions, trades and live opportunities.
+
+> **Current evidence (Dec 16, 2026): the market forecasts better than the model.** A backtest on real prices found the market more accurate at every hour of the day, and trading the model's disagreements lost money (see [Backtest](#backtest)). So by default the bot **only trades outcomes that the official airport reports have already decided**, for example "NO" on a bucket the day's high has already passed, when the order book still prices them below $1. It keeps pricing and scoring its own forecasts, so the dashboard shows if that ever changes. Model-based trading is opt-in (`trade_model_edges = true`), for paper experiments.
 
 It starts in **paper mode**: it uses the real markets, prices and order books, but fills are simulated. Live trading is opt-in and guarded (see below).
 
@@ -13,7 +15,7 @@ It starts in **paper mode**: it uses the real markets, prices and order books, b
 ## Why this niche
 
 * **Settlement is mechanical.** Each market resolves from one airport's official METAR weather reports, and the rounding is spelled out to 0.1 °C. No dispute risk, no insider information.
-* **There is a measurable information source.** Numerical weather models (ECMWF, GFS, ICON, GEM, JMA, Météo-France, UKMO, plus ensembles) give calibrated probability distributions that casual traders don't use.
+* **There is a measurable information source.** Numerical weather models (ECMWF, GFS, ICON, GEM, JMA, Météo-France, UKMO, plus ensembles) give calibrated probability distributions. The backtest shows other traders already use them well: on its own, this is not an edge.
 * **Observations lock outcomes during the day.** Once a 17.2 °C reading is in, every bucket below 63 °F is impossible. Prices often lag the latest report.
 * **High frequency, independent bets.** About 90 markets a day, resolving within roughly 1 hour of local midnight, so skill shows up statistically within days.
 * **Low fees.** The taker fee is `0.01 × p × (1−p)` per share, at most about 1% of notional. The formula comes from Polymarket's own SDK source.
@@ -27,7 +29,9 @@ It starts in **paper mode**: it uses the real markets, prices and order books, b
    * the hours the station actually reports;
    * its reporting precision.
 3. **Probability engine.** Every forecast series is bias-corrected and nudged toward the latest observation for the next few hours. The bot then takes the extreme over the not-yet-observed hours. A 40,000-sample Monte Carlo adds lead-time-dependent error, merges it with the observed extreme so far, quantises like the station reports, applies the official rounding, and counts bucket hits. Buckets ruled out by observations get exactly 0. The forecast spread self-calibrates from the bot's own resolved forecasts.
-4. **Strategy** (`wxbot/strategy.py`). The bot decides on a *blend* of model and market mid. It starts at 70% model and 30% market and **re-learns the weight from resolved markets**: if the market has been scoring better than the model, the bot leans on the market price, sees fewer edges and trades less. It buys YES or NO only when the edge after fees is at least 5¢ per share and at least 10% of the price. It also skips prices below 3¢ or above 95¢. Outcomes already decided by observations are the exception: there the bot accepts a 1¢ edge up to 99.5¢, and these trades go first. Examples: a bucket the day's high has already passed, or the only bucket still possible. Size is quarter-Kelly.
+4. **Strategy** (`wxbot/strategy.py`). By default the bot buys only **locked** outcomes: ones the observations have already decided, such as a bucket the day's high has already passed, or the only bucket still possible. It accepts a 1¢ edge after fees, up to 99.5¢.
+
+   With `trade_model_edges = true` it also trades the model's view, on a *blend* of model and market mid. The blend starts at 30% model and **re-learns the weight from resolved markets**, using predictions made on the market's own day. It buys YES or NO only when the edge after fees is at least 5¢ per share and at least 10% of the price, skips prices below 3¢ or above 95¢, and trades only the station's local day (`trade_days_ahead = 0`). Size is quarter-Kelly.
 5. **Risk** (all configurable):
    * at most $20 or 2% of equity per order;
    * at most 5% of equity per city-day;
@@ -75,11 +79,31 @@ It prints the model's and the market's Brier scores side by side, plus the trade
 
 Read it as follows. If the model's Brier score isn't below the market's, there is no edge, whatever the P&L line says. The P&L is optimistic in one way: real books are thin. It is pessimistic in another: the live bot uses fresher forecasts and reacts to reports within seconds.
 
+#### Result (run Dec 16, 2026: markets that resolved Dec 11–15, 48 cities)
+
+The first run seemed to show the model beating the market on the same day. **That was an artifact.** Polymarket's price history is the order-book midpoint. About a third of decisions had buckets with no real quotes (bid near 0¢, ask far above), and their midpoints are meaningless: 50¢ on a bucket already ruled out, for example. That made the market look wrong and let the simulation "buy" at prices nobody was offering. The backtest now scores and trades only decisions where the bucket prices add up to about $1, as healthy books do. On those decisions:
+
+| decision time | n | Brier model | market | best model weight | simulated ROI (1¢ / 2.5¢ half-spread) |
+|---|---|---|---|---|---|
+| day before 18:00 | 223 | 0.771 | **0.600** | 0.00 | −11% / −28% |
+| day of 08:00 | 192 | 0.651 | **0.515** | 0.00 | −14% / −13% |
+| day of 12:00 | 165 | 0.504 | **0.405** | 0.00 | −6% / −17% |
+| day of 15:00 | 162 | 0.192 | **0.122** | 0.05 | −48% / −59% |
+| day of 18:00 | 197 | 0.034 | **0.028** | 0.30 | −12% / −19% |
+| day of 21:00 | 194 | 0.026 | **0.020** | 0.25 | −37% / −32% |
+
+* **The market beats the model at every decision time.** The market's favourite bucket won 51–68% of the time before 15:00, against the model's 36–59%.
+* **Trading the model's disagreements lost money:** −15% overall at a 1¢ half-spread, with a 90% interval of −28% to −1%.
+* The test is harder on the model than live trading. It uses forecast runs 1–2 days old and no ensembles. The gap is too large for that to explain.
+* The live paper run agreed: its first 5 settled positions all lost.
+
+Hence the default: trade only outcomes the reports have already decided. Whether those still appear on real books, and how often, is what the paper run now measures. The fast path is built for the minutes after a new report.
+
 ### What the order books look like (measured Dec 15, 2026)
 
 * **Thin.** For buckets priced 5–95¢, the median bid–ask spread is 5¢, and one in four is 20¢ or wider. The median depth at the best ask is about $3. Expect this strategy to work at tens of dollars per trade, not thousands.
 * **No free baskets.** Buying every bucket of an event costs $1.00–1.02 for a guaranteed $1. Other bots already arbitrage that away, so wxbot doesn't try.
-* **The model and the market often disagree.** A one-off scan priced 128 events and found 40+ "edges" of 12–42 points. Some will be the market being wrong. Others will be the model being wrong. Only the backtest and paper results can tell which, which is why the blend weight is learned rather than assumed.
+* **The model and the market often disagree.** A one-off scan priced 128 events and found 40+ "edges" of 12–42 points. The backtest settled which side is usually right: the market.
 
 ### Dashboard
 
@@ -165,7 +189,7 @@ Forecasts come from Open-Meteo's free API, which is limited to about 10,000 call
 pip install pytest && python -m pytest -q
 ```
 
-The suite has 96 tests. They cover:
+The suite has 100 tests. They cover:
 * every worked rounding example in the market rules, plus an exhaustive check against exact fractions;
 * METAR parsing edge cases: SPECI, unlabeled reports, DST days, corrections, the real corrupted Chicago report;
 * model behaviour: bias, observed lock-in, end-of-day certainty;
@@ -178,7 +202,9 @@ The suite has 96 tests. They cover:
 * the 20-second fast path acting on a new report, and ignoring SPECI reports;
 * live accounting of won-but-unredeemed positions;
 * the backtest's no-hindsight rules (forecast-run age, price timing) and a synthetic replay;
-* the learned model/market weight;
+* the learned model/market weight, fitted only on same-day predictions;
+* tomorrow's markets, and by default all model-only edges, priced but not traded;
+* the backtest refusing to score or trade thin books whose midpoints are meaningless;
 * the HTTP layer never sleeping for a server's hours-long `Retry-After`;
 * the clock guard: no trading on a wrong system clock, and trading resumes as soon as NTP fixes it;
 * log rotation.

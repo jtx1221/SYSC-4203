@@ -277,6 +277,19 @@ class Bot:
             return None
         return now.astimezone(st.tz).date()
 
+    def tradable_day(self, ev: EventSpec, now: datetime) -> bool:
+        """Markets for the station's local today (and earlier days still open) are traded; later days
+        only up to ``strategy.trade_days_ahead``. Later days are still priced and shown."""
+        today = self.local_today(ev.station, now)
+        return today is not None and ev.day <= today + timedelta(days=self.cfg.strategy.trade_days_ahead)
+
+    def _within_trade_horizon(self, ts: float, day: str, station: str) -> bool:
+        st = self.stations.get(station)
+        if st is None or st.tz is None:
+            return False
+        made_on = datetime.fromtimestamp(ts, st.tz).date()
+        return (date.fromisoformat(day) - made_on).days <= self.cfg.strategy.trade_days_ahead
+
     def select_events(self, now: datetime, position_events: set[str]) -> list[EventSpec]:
         out = []
         block = {c.lower() for c in self.cfg.bot.city_blocklist}
@@ -409,7 +422,8 @@ class Bot:
         self.calib_ts = time.time()
         sc = self.cfg.strategy
         if sc.learn_blend:
-            samples = self.store.blend_samples(time.time() - 45 * 86400)
+            # learn from the same kind of decisions the bot trades (by default: on the market's local day)
+            samples = self.store.blend_samples(time.time() - 45 * 86400, keep=self._within_trade_horizon)
             w, n, raw = fit_blend_weight(samples, self.blend_prior, sc.blend_prior_events)
             if n and abs(w - sc.model_weight) > 1e-9:
                 log.info("blend weight %.2f -> %.2f (%d resolved events, best fit %.2f)", sc.model_weight, w, n, raw)
@@ -460,6 +474,7 @@ class Bot:
     def build_signals(self, active: list[EventSpec], preds: dict[str, Prediction], books: dict[str, Book]) -> list[dict]:
         rows: list[dict] = []
         ts = time.time()
+        now = datetime.now(UTC)
         for ev in active:
             pred = preds.get(ev.event_id)
             if pred is None:
@@ -474,7 +489,13 @@ class Bot:
                 rows.append({"ts": ts, "event_id": ev.event_id, "market_id": "", "city": ev.city, "kind": ev.kind,
                              "day": ev.day.isoformat(), "label": "", "outcome": "", "p_model": None, "p_fair": None,
                              "price": None, "edge": None, "action": "skip", "note": "; ".join(pred.notes) or "unreliable"})
+            later = not self.tradable_day(ev, now)
             for d in diag:
+                if d.get("action") == "candidate" and later:
+                    d = {**d, "action": "watch", "note": "priced, not traded: only the local day's markets are traded"}
+                elif (d.get("action") == "candidate" and not self.cfg.strategy.trade_model_edges
+                      and not str(d.get("note", "")).startswith("LOCKED")):
+                    d = {**d, "action": "watch", "note": "model edge, not traded (trade_model_edges = false): " + str(d.get("note", ""))}
                 rows.append({"ts": ts, "event_id": ev.event_id, "city": ev.city, "kind": ev.kind, "day": ev.day.isoformat(), **d})
         rows.sort(key=lambda r: (r["edge"] is None, -(r["edge"] or 0.0)))
         return rows[:600]
@@ -543,13 +564,16 @@ class Bot:
         exp_total, per_event, per_market, n_open = self.store.exposure(self.mode)
         cooldown = self.cfg.strategy.market_cooldown_minutes * 60
         live_cap = self.cfg.live.max_live_trade_usd if self.mode == "live" else None
+        now = datetime.now(UTC)
         for ev in active:
             pred = preds.get(ev.event_id)
-            if pred is None or not pred.reliable:
+            if pred is None or not pred.reliable or not self.tradable_day(ev, now):
                 continue
             opps, _ = find_opportunities(ev, pred, books, self.cfg.strategy)
             # outcomes already decided by observations first: near-riskless and gone within minutes
             for opp in sorted(opps, key=lambda o: (not o.locked, -o.edge)):
+                if not opp.locked and not self.cfg.strategy.trade_model_edges:
+                    continue  # only outcomes the official reports have already decided
                 m = opp.market
                 other = m.no_token if opp.outcome == "YES" else m.yes_token
                 if self.store.open_position(self.mode, other) is not None:

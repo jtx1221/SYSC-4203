@@ -25,8 +25,11 @@ learn_calibration = true       # widen/narrow forecast spread from the bot's own
 
 [strategy]
 max_walk = 0.03                # never pay more than the best ask + 3c by sweeping a thin book
-model_weight = 0.70            # decisions use 0.7*model + 0.3*market (conservative starting point)
+trade_model_edges = false      # false = trade only outcomes the official reports have already decided ("locked");
+                               # the backtest on real prices found the market more accurate than the model
+model_weight = 0.30            # with trade_model_edges: decide on 0.3*model + 0.7*market (backtest best: 0.0-0.3)
 learn_blend = true             # re-fit that weight from resolved events: trust whichever has scored better
+trade_days_ahead = 0           # 0 = trade only the station's local today; tomorrow's markets are priced, not traded
 blend_prior_events = 60        # how many resolved events it takes to move the weight halfway
 min_edge = 0.05                # min expected profit per $1 share, after the taker fee
 min_roi = 0.10                 # min expected profit / price

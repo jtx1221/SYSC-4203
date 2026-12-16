@@ -388,7 +388,7 @@
       { label: "Fair", num: true, value: (r) => pct(r.p_fair) },
       { label: "Ask", num: true, value: (r) => cents(r.price) },
       { label: "Edge", num: true, value: (r) => (r.edge === null ? "—" : (r.edge * 100).toFixed(1) + "¢"), cls: (r) => (r.action === "candidate" ? "pos" : "muted") },
-      { label: "Status", value: (r) => (r.action === "candidate" ? pill(r.note && r.note.startsWith("LOCKED") ? "locked" : "win", r.note && r.note.startsWith("LOCKED") ? "Locked-in" : "Candidate") : el("span", { class: "muted" }, r.action === "skip" ? "Skipped" : "No edge")) },
+      { label: "Status", value: (r) => (r.action === "candidate" ? pill(r.note && r.note.startsWith("LOCKED") ? "locked" : "win", r.note && r.note.startsWith("LOCKED") ? "Locked-in" : "Candidate") : el("span", { class: "muted", title: r.action === "watch" ? r.note : "" }, r.action === "skip" ? "Skipped" : r.action === "watch" ? "Watching" : "No edge")) },
       { label: "Note", wrap: true, minor: true, value: (r) => r.note },
     ], shown, "Waiting for the first pricing cycle…");
   }
